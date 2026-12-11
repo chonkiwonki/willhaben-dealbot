@@ -12,7 +12,14 @@ CREATE TABLE IF NOT EXISTS ads (
     created TEXT,
     last_price REAL,
     first_seen TEXT NOT NULL,
-    last_seen TEXT NOT NULL
+    last_seen TEXT NOT NULL,
+    last_alert TEXT
+);
+CREATE TABLE IF NOT EXISTS price_stats (
+    profile TEXT PRIMARY KEY,
+    median REAL,
+    sample_size INTEGER NOT NULL,
+    updated_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS state (
     key TEXT PRIMARY KEY,
@@ -38,6 +45,9 @@ def connect(path: str) -> sqlite3.Connection:
     conn = sqlite3.connect(path)
     conn.row_factory = sqlite3.Row
     conn.executescript(SCHEMA)
+    columns = [row["name"] for row in conn.execute("PRAGMA table_info(ads)").fetchall()]
+    if "last_alert" not in columns:
+        conn.execute("ALTER TABLE ads ADD COLUMN last_alert TEXT")
     conn.commit()
     return conn
 
@@ -90,6 +100,33 @@ def set_state(conn: sqlite3.Connection, key: str, value: str) -> None:
         " ON CONFLICT(key) DO UPDATE SET value = excluded.value",
         (key, value),
     )
+    conn.commit()
+
+
+def upsert_price_stat(conn: sqlite3.Connection, profile: str, median: float | None,
+                      sample_size: int, now: datetime) -> None:
+    conn.execute(
+        "INSERT INTO price_stats (profile, median, sample_size, updated_at) VALUES (?, ?, ?, ?)"
+        " ON CONFLICT(profile) DO UPDATE SET median = excluded.median,"
+        " sample_size = excluded.sample_size, updated_at = excluded.updated_at",
+        (profile, median, sample_size, now.isoformat()),
+    )
+    conn.commit()
+
+
+def get_price_stat(conn: sqlite3.Connection, profile: str) -> sqlite3.Row | None:
+    return conn.execute("SELECT * FROM price_stats WHERE profile = ?", (profile,)).fetchone()
+
+
+def profile_prices(conn: sqlite3.Connection, profile: str) -> list[float]:
+    rows = conn.execute(
+        "SELECT price FROM ads WHERE profile = ? AND price IS NOT NULL", (profile,)
+    ).fetchall()
+    return [row["price"] for row in rows]
+
+
+def set_last_alert(conn: sqlite3.Connection, ad_id: str, now: datetime) -> None:
+    conn.execute("UPDATE ads SET last_alert = ? WHERE ad_id = ?", (now.isoformat(), ad_id))
     conn.commit()
 
 

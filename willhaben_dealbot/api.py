@@ -31,6 +31,7 @@ class Ad:
     price: float | None
     created: datetime | None
     url: str
+    description: str = ""
 
 
 def http_get_json(url: str, params: dict | None = None, timeout: int = DEFAULT_TIMEOUT) -> dict:
@@ -137,7 +138,8 @@ def _parse_ad(entry: dict) -> Ad | None:
         entry.get("created") or entry.get("publishDate") or entry.get("publishedAt") or entry.get("createdAt")
     )
     url = str(entry.get("url") or entry.get("link") or AD_PAGE_URL.format(ad_id=ad_id))
-    return Ad(ad_id=ad_id, title=title, price=price, created=created, url=url)
+    description = str(entry.get("description") or entry.get("text") or entry.get("shortDescription") or "")
+    return Ad(ad_id=ad_id, title=title, price=price, created=created, url=url, description=description)
 
 
 def parse_search_response(data: dict) -> list[Ad]:

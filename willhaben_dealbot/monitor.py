@@ -1,10 +1,13 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+import statistics
+from dataclasses import dataclass, field
 from datetime import datetime
 
 from . import db as db_module
 from .api import Ad
+
+ALERT_COOLDOWN_SECONDS = 24 * 3600
 
 
 @dataclass
@@ -13,11 +16,21 @@ class Hit:
     ad: Ad
     profile: str
     old_price: float | None = None
+    deal_score: float | None = None
+    median: float | None = None
 
 
-def matches_excludes(title: str, exclude_keywords: list[str]) -> bool:
-    lowered = title.lower()
+def effective_exclude_keywords(profile, cfg) -> list[str]:
+    return list(cfg.default_exclude_keywords) + list(profile.exclude_keywords)
+
+
+def matches_excludes(text: str, exclude_keywords: list[str]) -> bool:
+    lowered = text.lower()
     return any(word and word in lowered for word in exclude_keywords)
+
+
+def ad_text(ad: Ad) -> str:
+    return f"{ad.title} {ad.description}"
 
 
 def should_run(conn, profile_name: str, min_interval_seconds: int, now: datetime) -> bool:
@@ -35,10 +48,43 @@ def mark_run(conn, profile_name: str, now: datetime) -> None:
     db_module.set_state(conn, f"last_run:{profile_name}", now.isoformat())
 
 
-def scan_profile(conn, profile, ads: list[Ad], now: datetime) -> list[Hit]:
+def compute_deal_score(price: float | None, median: float | None) -> float | None:
+    if price is None or median is None or median <= 0:
+        return None
+    return (median - price) / median * 100.0
+
+
+def refresh_price_stats(conn, profile_name: str, now: datetime) -> tuple[float | None, int]:
+    prices = db_module.profile_prices(conn, profile_name)
+    median = statistics.median(prices) if prices else None
+    db_module.upsert_price_stat(conn, profile_name, median, len(prices), now)
+    return median, len(prices)
+
+
+def is_alarm_relevant(hit: Hit, threshold_percent: float) -> bool:
+    if hit.kind == "price_drop":
+        return True
+    return hit.deal_score is not None and hit.deal_score >= threshold_percent
+
+
+def alert_cooled_down(conn, ad_id: str, now: datetime,
+                     cooldown_seconds: int = ALERT_COOLDOWN_SECONDS) -> bool:
+    row = db_module.get_ad(conn, ad_id)
+    if row is None or not row["last_alert"]:
+        return True
+    try:
+        last_alert = datetime.fromisoformat(row["last_alert"])
+    except ValueError:
+        return True
+    return (now - last_alert).total_seconds() >= cooldown_seconds
+
+
+def scan_profile(conn, profile, ads: list[Ad], now: datetime,
+                 extra_exclude: list[str] | None = None) -> list[Hit]:
+    excludes = list(profile.exclude_keywords) + list(extra_exclude or [])
     hits: list[Hit] = []
     for ad in ads:
-        if matches_excludes(ad.title, profile.exclude_keywords):
+        if matches_excludes(ad_text(ad), excludes):
             continue
         existing = db_module.get_ad(conn, ad.ad_id)
         if existing is None:
@@ -57,18 +103,32 @@ def scan_profile(conn, profile, ads: list[Ad], now: datetime) -> list[Hit]:
     return hits
 
 
-def run_once(cfg, conn, search_fn, notifier=None, now: datetime | None = None) -> dict[str, list[Hit]]:
+def run_once(cfg, conn, search_fn, notifier=None, now: datetime | None = None,
+             between_profiles=None) -> dict[str, list[Hit]]:
     now = now or db_module.utcnow()
     results: dict[str, list[Hit]] = {}
+    first = True
     for profile in cfg.profiles:
+        if between_profiles is not None and not first:
+            between_profiles()
+        first = False
         if not should_run(conn, profile.name, cfg.min_interval_seconds, now):
             results[profile.name] = []
             continue
         ads = search_fn(profile)
-        hits = scan_profile(conn, profile, ads, now)
+        hits = scan_profile(conn, profile, ads, now, extra_exclude=cfg.default_exclude_keywords)
+        median, _sample_size = refresh_price_stats(conn, profile.name, now)
         for hit in hits:
+            hit.median = median
+            hit.deal_score = compute_deal_score(hit.ad.price, median)
+        results[profile.name] = hits
+        for hit in hits:
+            if not is_alarm_relevant(hit, profile.deal_threshold_percent):
+                continue
+            if not alert_cooled_down(conn, hit.ad.ad_id, now):
+                continue
             if notifier is not None:
                 notifier.notify(hit)
+            db_module.set_last_alert(conn, hit.ad.ad_id, now)
         mark_run(conn, profile.name, now)
-        results[profile.name] = hits
     return results

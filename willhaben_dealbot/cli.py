@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import random
 import sys
 import time
 from pathlib import Path
@@ -58,20 +59,24 @@ def cmd_run(cfg, args) -> int:
         log.error("Keine Suchprofile in config.ini gefunden (Abschnitte [search:...]).")
         return 2
     while True:
-        results = run_once(cfg, conn, search_ads, notifier=notifier)
+        between = None if getattr(args, "once", False) else (lambda: time.sleep(random.uniform(0, 60)))
+        results = run_once(cfg, conn, search_ads, notifier=notifier, between_profiles=between)
         for profile_name, hits in results.items():
             for hit in hits:
+                score = f" | Deal-Score {hit.deal_score:.0f}%" if hit.deal_score is not None else ""
                 if hit.kind == "price_drop":
-                    log.info("[%s] Preissenkung: %s -> %s (vorher %s)",
-                             profile_name, hit.ad.title, format_price(hit.ad.price), format_price(hit.old_price))
+                    log.info("[%s] Preissenkung: %s -> %s (vorher %s)%s",
+                             profile_name, hit.ad.title, format_price(hit.ad.price), format_price(hit.old_price), score)
                 else:
-                    log.info("[%s] Neue Anzeige: %s (%s)", profile_name, hit.ad.title, format_price(hit.ad.price))
+                    log.info("[%s] Neue Anzeige: %s (%s)%s", profile_name, hit.ad.title, format_price(hit.ad.price), score)
             if not hits:
                 log.info("[%s] keine neuen Treffer", profile_name)
         if getattr(args, "once", False):
             return 0
-        log.info("Nächster Durchlauf in %d Sekunden (Strg+C zum Beenden).", cfg.min_interval_seconds)
-        time.sleep(cfg.min_interval_seconds)
+        jitter = random.uniform(0, 60)
+        log.info("Nächster Durchlauf in %d Sekunden (+ Jitter %.0f s, Strg+C zum Beenden).",
+                 cfg.min_interval_seconds, jitter)
+        time.sleep(cfg.min_interval_seconds + jitter)
 
 
 def cmd_test_telegram(cfg, args) -> int:

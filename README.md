@@ -11,7 +11,10 @@ Alles läuft lokal auf deinem Computer. Keine Programmierkenntnisse nötig: exe 
 - Pro Suchprofil **maximal 1 Abfrage alle 3 Minuten** (`min_interval_seconds` in der config.ini). Bei Fehlern wird mit **Exponential-Backoff** automatisch wiederholt (5 s, 10 s, 20 s, ... bis max. 120 s).
 - Gesehene Anzeigen werden in einer lokalen **SQLite-Datenbank** gespeichert (ID, Titel, Preis, Erstellt-Datum, zuletzt gesehener Preis).
 - Erkannt werden: (a) neue Anzeigen, (b) Preissenkungen.
-- Bei Treffer geht eine Telegram-Nachricht mit **Titel, Preis, Link und Minuten seit Einstellung** raus.
+- **Deal-Bewertung:** Pro Suchprofil wird der gleitende Median-Preis aller beobachteten Anzeigen in der Tabelle `price_stats` geführt. Der Deal-Score einer Anzeige ist die Ersparnis gegenüber diesem Median in Prozent. Eine neue Anzeige wird nur per Telegram gemeldet, wenn der Deal-Score die pro Profil einstellbare Schwelle erreicht (`deal_threshold_percent`, Default 35 %); Preissenkungen werden immer gemeldet. Dieselbe Anzeige löst innerhalb von 24 h keinen Wiederholungsalarm aus.
+- **Ausschlussfilter:** Anzeigen deren Titel oder Beschreibung Wörter aus `default_exclude_keywords` (Default: `defekt, ersatzteil, tausch, bastler`) oder die pro Profil in `exclude_keywords` enthalten, werden nicht gemeldet.
+- Zwischen den Abfragen wird ein **Zufalls-Jitter von 0–60 Sekunden** eingelegt (zusätzlich zum 3-Minuten-Takt), damit das Abrufmuster menschlich wirkt.
+- Bei Treffer geht eine Telegram-Nachricht mit **Titel, Preis, Link, Minuten seit Einstellung, Deal-Score und Median-Preis** raus.
 
 ## Voraussetzungen
 
@@ -92,7 +95,8 @@ Optionen: `--config PFAD` (andere config.ini), `--db PFAD` (andere Datenbank), `
 
 SQLite-Datei `dealbot.db` im Programmordner:
 
-- `ads`: Anzeigen-ID, Profil, Titel, aktueller Preis, Erstellt-Datum, zuletzt gesehener Preis, Zeitpunkte
+- `ads`: Anzeigen-ID, Profil, Titel, aktueller Preis, Erstellt-Datum, zuletzt gesehener Preis, Zeitpunkt des letzten Alarms, Zeitpunkte
+- `price_stats`: gleitender Median-Preis und Anzahl der berücksichtigten Anzeigen pro Suchprofil
 - `events`: Protokoll aller Treffer (neu / Preissenkung)
 - `state`: letzter Lauf pro Suchprofil (für das 3-Minuten-Limit)
 
@@ -103,7 +107,7 @@ pip install -r requirements.txt
 pytest
 ```
 
-Alle 33 Tests laufen mit gemockten API-Antworten – es wird kein echtes Netzwerk angefragt.
+Alle 44 Tests laufen mit gemockten API-Antworten – es wird kein echtes Netzwerk angefragt.
 
 ## Hinweise
 

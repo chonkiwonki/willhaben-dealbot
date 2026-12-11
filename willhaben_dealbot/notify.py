@@ -46,6 +46,9 @@ def build_message(hit) -> str:
             f"🔗 {html.escape(ad.url)}",
             f"⏱️ eingestellt {age}",
         ]
+    if hit.deal_score is not None and hit.median is not None:
+        lines.append(f"🎯 Deal-Score: <b>{hit.deal_score:.0f} %</b> unter Median "
+                     f"(Median: {format_price(hit.median)})")
     return "\n".join(lines)
 
 

@@ -1,6 +1,7 @@
 from datetime import timedelta
 
 from willhaben_dealbot import monitor
+from willhaben_dealbot.monitor import compute_deal_score, is_alarm_relevant
 
 
 def test_first_run_detects_new_ads(conn, cfg, make_ad, now):
@@ -43,6 +44,21 @@ def test_exclude_keywords_filtered(conn, cfg, make_ad, now):
     assert [h.ad.ad_id for h in hits] == ["2"]
 
 
+def test_global_exclude_keywords_apply(conn, cfg, make_ad, now):
+    cfg.default_exclude_keywords = ["bastler"]
+    ads = [make_ad("1", "iPhone 14 Bastler-Projekt"), make_ad("2", "iPhone 14 ok")]
+    hits = monitor.scan_profile(conn, cfg.profiles[0], ads, now, extra_exclude=cfg.default_exclude_keywords)
+    assert [h.ad.ad_id for h in hits] == ["2"]
+
+
+def test_exclude_matches_description(conn, cfg, make_ad, now):
+    ad = make_ad("1", "iPhone 14")
+    ad.description = "Ersatzteilspender, defekt"
+    hits = monitor.scan_profile(conn, cfg.profiles[0], [ad], now,
+                                extra_exclude=["defekt", "ersatzteil"])
+    assert hits == []
+
+
 def test_should_run_respects_min_interval(conn, now):
     assert monitor.should_run(conn, "p", 180, now) is True
     monitor.mark_run(conn, "p", now)
@@ -64,15 +80,77 @@ def test_run_once_skips_recent_profile(conn, cfg, make_ad, now):
     assert calls == ["iphone", "iphone"]
 
 
-def test_run_once_notifies_on_hits(conn, cfg, make_ad, now):
+def test_compute_deal_score():
+    assert compute_deal_score(400.0, 1000.0) == 60.0
+    assert compute_deal_score(1000.0, 1000.0) == 0.0
+    assert compute_deal_score(None, 1000.0) is None
+    assert compute_deal_score(400.0, None) is None
+    assert compute_deal_score(400.0, 0.0) is None
+
+
+def test_is_alarm_relevant():
+    from willhaben_dealbot.monitor import Hit
+    from willhaben_dealbot.api import Ad
+    ad = Ad(ad_id="1", title="t", price=400.0, created=None, url="u")
+    assert is_alarm_relevant(Hit(kind="price_drop", ad=ad, profile="p"), 35.0) is True
+    assert is_alarm_relevant(Hit(kind="new", ad=ad, profile="p", deal_score=40.0), 35.0) is True
+    assert is_alarm_relevant(Hit(kind="new", ad=ad, profile="p", deal_score=10.0), 35.0) is False
+    assert is_alarm_relevant(Hit(kind="new", ad=ad, profile="p", deal_score=None), 35.0) is False
+
+
+def test_run_once_alerts_only_good_deals(conn, cfg, make_ad, now):
     sent = []
 
     class FakeNotifier:
         def notify(self, hit):
             sent.append(hit)
 
-    monitor.run_once(cfg, conn, lambda p: [make_ad("1")], notifier=FakeNotifier(), now=now)
-    assert len(sent) == 1 and sent[0].kind == "new"
-    monitor.run_once(cfg, conn, lambda p: [make_ad("1", price=10.0)], notifier=FakeNotifier(),
+    ads = [make_ad("1", price=1000.0), make_ad("2", price=1000.0), make_ad("3", price=400.0)]
+    monitor.run_once(cfg, conn, lambda p: ads, notifier=FakeNotifier(), now=now)
+    assert [h.ad.ad_id for h in sent] == ["3"]
+    assert sent[0].deal_score == 60.0
+    assert sent[0].median == 1000.0
+    stat = monitor.db_module.get_price_stat(conn, "iphone")
+    assert stat["median"] == 1000.0
+    assert stat["sample_size"] == 3
+
+
+def test_run_once_price_drop_always_alerts(conn, cfg, make_ad, now):
+    sent = []
+
+    class FakeNotifier:
+        def notify(self, hit):
+            sent.append(hit)
+
+    monitor.run_once(cfg, conn, lambda p: [make_ad("1", price=500.0)], notifier=FakeNotifier(), now=now)
+    assert sent == []
+    monitor.run_once(cfg, conn, lambda p: [make_ad("1", price=450.0)], notifier=FakeNotifier(),
                      now=now + timedelta(minutes=5))
-    assert [h.kind for h in sent] == ["new", "price_drop"]
+    assert [h.kind for h in sent] == ["price_drop"]
+
+
+def test_no_repeat_alarm_within_24h(conn, cfg, make_ad, now):
+    sent = []
+
+    class FakeNotifier:
+        def notify(self, hit):
+            sent.append(hit)
+
+    monitor.run_once(cfg, conn, lambda p: [make_ad("1", price=500.0)], notifier=FakeNotifier(), now=now)
+    monitor.run_once(cfg, conn, lambda p: [make_ad("1", price=450.0)], notifier=FakeNotifier(),
+                     now=now + timedelta(hours=1))
+    assert [h.kind for h in sent] == ["price_drop"]
+    monitor.run_once(cfg, conn, lambda p: [make_ad("1", price=400.0)], notifier=FakeNotifier(),
+                     now=now + timedelta(hours=2))
+    assert len(sent) == 1
+    monitor.run_once(cfg, conn, lambda p: [make_ad("1", price=350.0)], notifier=FakeNotifier(),
+                     now=now + timedelta(hours=25))
+    assert [h.kind for h in sent] == ["price_drop", "price_drop"]
+
+
+def test_between_profiles_jitter_hook(conn, cfg, make_ad, now):
+    cfg.profiles.append(type(cfg.profiles[0])(name="rad", keywords="fahrrad"))
+    sleeps = []
+    monitor.run_once(cfg, conn, lambda p: [make_ad("1")], now=now,
+                     between_profiles=lambda: sleeps.append(1))
+    assert sleeps == [1]
