@@ -5,11 +5,12 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
 from . import db as db_module
-from .api import Ad
+from .api import Ad, search_ads_paged
 
 ALERT_COOLDOWN_SECONDS = 24 * 3600
 SILENT_FAILURE_SECONDS = 2 * 3600
 PROFILE_PAUSE_SECONDS = 30 * 60
+WARMUP_MAX_ADS = 300
 
 
 @dataclass
@@ -145,10 +146,29 @@ def check_silent_failure(conn, profile_name: str, result_count: int, now: dateti
     return None
 
 
+def needs_warmup(conn, profile_name: str) -> bool:
+    return db_module.get_price_stat(conn, profile_name) is None
+
+
+def warmup_profile(conn, profile, now: datetime, paged_fn, progress_cb=None,
+                   max_ads: int = WARMUP_MAX_ADS) -> tuple[float | None, list[Ad]]:
+    def cb(done, total):
+        if progress_cb is not None:
+            progress_cb(profile.name, done, total)
+    ads = paged_fn(profile, cb, max_ads)
+    prices = [a.price for a in ads if a.price is not None]
+    median = statistics.median(prices) if prices else None
+    db_module.insert_price_stat(conn, profile.name, median, len(prices), now)
+    db_module.set_state(conn, f"warmup_done:{profile.name}", now.isoformat())
+    return median, ads
+
+
 def run_once(cfg, conn, search_fn, notifier=None, now: datetime | None = None,
-             between_profiles=None, warnings: list | None = None) -> dict[str, list[Hit]]:
+             between_profiles=None, warnings: list | None = None,
+             progress_cb=None, paged_search_fn=None) -> dict[str, list[Hit]]:
     now = now or db_module.utcnow()
     results: dict[str, list[Hit]] = {}
+    warmups = 0
     first = True
     for profile in cfg.profiles:
         if between_profiles is not None and not first:
@@ -158,7 +178,17 @@ def run_once(cfg, conn, search_fn, notifier=None, now: datetime | None = None,
             results[profile.name] = []
             continue
         try:
-            ads = search_fn(profile)
+            ads = None
+            if needs_warmup(conn, profile.name):
+                paged = paged_search_fn or (lambda p, cb, m: [a for pg in [search_fn(p)] for a in pg])
+                if progress_cb is not None:
+                    progress_cb(profile.name, 0, WARMUP_MAX_ADS)
+                _median, ads = warmup_profile(conn, profile, now, paged, progress_cb)
+                warmups += 1
+                if warnings is not None:
+                    warnings.append(f"Profil {profile.name}: Warm-up abgeschlossen ({len(ads)} Anzeigen)")
+            if ads is None:
+                ads = search_fn(profile)
         except Exception as exc:
             msg = f"Profil {profile.name}: Abfrage fehlgeschlagen ({exc}) - pausiert fuer 30 Min"
             if warnings is not None:
@@ -184,4 +214,15 @@ def run_once(cfg, conn, search_fn, notifier=None, now: datetime | None = None,
                 notifier.notify(hit)
             db_module.set_last_alert(conn, hit.ad.ad_id, now)
         mark_run(conn, profile.name, now)
+    if warmups and notifier is not None:
+        with_stats = sum(1 for p in cfg.profiles if db_module.get_price_stat(conn, p.name) is not None)
+        total_ads = conn.execute("SELECT COUNT(*) AS n FROM ads").fetchone()["n"]
+        summary = (f"{len(cfg.profiles)} Profile überwacht, {with_stats} Median-Preise bereit, "
+                   f"{total_ads} Anzeigen im Blick - los geht's!")
+        try:
+            notifier.send_message("✅ " + summary)
+        except Exception:
+            pass
+        if warnings is not None:
+            warnings.append("✅ " + summary)
     return results

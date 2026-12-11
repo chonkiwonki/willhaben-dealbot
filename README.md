@@ -21,6 +21,14 @@ Die exe **WillhabenDealbot.exe** (aus den Releases, siehe unten) startet eine gr
 
 Die `config.ini` bleibt als **optionale Feinjustierung** (z. B. Kategorie-IDs, Deal-Schwellen, globale Ausschlussliste) — alles Wesentliche geht aber über die GUI.
 
+## Erster Tag – was beim ersten Start passiert
+
+1. **Einrichtung:** ohne `config.ini` öffnet die GUI einen Assistenten: ntfy-Topic eintragen und die vorgefertigten Profile per Häkchen übernehmen (thermomix, skitouren, dewalt_set, iphone13 sind vorausgewählt). Danach liegt eine fertige `config.ini` vor.
+2. **Warm-up (sofort, ohne Wartezeit):** Beim ersten Start eines Profils liest der Dealbot die **300 neuesten Anzeigen** der Suche (Fortschritt im GUI-Log: „Profil X: Warm-up läuft... 123/300") und berechnet daraus den Median-Preis. Danach ist der Deal-Score sofort einsatzbereit. Ein Warm-up wird **nie wiederholt**, solange `price_stats` Daten hat.
+3. **Bestätigung:** nach dem Warm-up kommt eine Zusammenfassung als Windows-Toast und im GUI-Log: „X Profile überwacht, Y Median-Preise bereit, Z Anzeigen im Blick – los geht's!". Über die Test-Buttons („🪟 Toast-Test“, „📣 ntfy-Test“) lässt sich die Benachrichtigungs-Kette sofort verifizieren.
+4. **Wann kommt der erste Deal-Alert?** In aktiven Kategorien (iPhone, LEGO Technic, PS5) realistisch **innerhalb von Stunden**. Manche Profile melden tagelang nichts — das ist normal, wenn der Markt gerade keine Ausreißer hat.
+5. **Kette testweise prüfen:** Schwelle eines Profils in der GUI oder `config.ini` vorübergehend senken (z. B. auf 5 %), dann erscheinen auch durchschnittliche Angebote als Deal — danach wieder zurückstellen.
+
 ## Wie es funktioniert
 
 - Die JSON-Endpunkte der willhaben-Weboberfläche werden abgefragt (Suche mit Keyword, Kategorie, Preisbereich, Bundesland; Anzeigen-Details über `publicapi.willhaben.at`).
@@ -136,7 +144,7 @@ pip install -r requirements.txt
 pytest
 ```
 
-Alle 65 Tests laufen mit gemockten API-Antworten – es wird kein echtes Netzwerk angefragt (inkl. Integrations-Smoke-Test: neue Anzeige, Preissenkung, Ausschlusswort, leere Antwort, kaputtes JSON).
+Alle 70 Tests laufen mit gemockten API-Antworten – es wird kein echtes Netzwerk angefragt (inkl. Integrations-Smoke-Test und Warm-up-/Profil-Import-Tests).
 
 ## Robustheit (QA)
 

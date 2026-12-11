@@ -42,6 +42,13 @@ def _parse_bool(raw: str, default: bool) -> bool:
     return default
 
 
+EXAMPLE_CONFIG = Path(__file__).resolve().parent.parent / "config.example.ini"
+
+
+def load_example_profiles(path: str | Path = EXAMPLE_CONFIG) -> list[SearchProfile]:
+    return load_config(path).profiles
+
+
 def _parse_optional_float(raw: str) -> float | None:
     raw = (raw or "").strip().replace(",", ".")
     if not raw:

@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 from . import db as db_module
-from .api import search_ads
+from .api import search_ads, search_ads_paged
 from .config import load_config
 from .monitor import run_once
 from .notify import MultiNotifier, NtfyNotifier, WindowsToastNotifier, format_price
@@ -83,7 +83,9 @@ def cmd_run(cfg, args) -> int:
             between = None if getattr(args, "once", False) else (lambda: time.sleep(random.uniform(0, 60)))
         warnings: list[str] = []
         results = run_once(cfg, conn, search_ads, notifier=notifier, between_profiles=between,
-                           warnings=warnings)
+                           warnings=warnings,
+                           progress_cb=lambda p, d, t: log.info("Profil %s: Warm-up läuft... %d/%d", p, d, t),
+                           paged_search_fn=lambda p, cb: search_ads_paged(p, progress=cb))
         for warning in warnings:
             log.warning("⚠️ %s", warning)
         for profile_name, hits in results.items():

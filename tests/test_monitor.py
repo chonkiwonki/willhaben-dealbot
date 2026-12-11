@@ -163,11 +163,11 @@ def test_silent_failure_warns_after_2h_without_results(conn, cfg, make_ad, now):
 
 
 def test_silent_failure_not_triggered_without_median(conn, cfg, now):
+    import datetime as dt
+    monitor.run_once(cfg, conn, lambda p: [], now=now, warnings=[])
     warnings = []
-    monitor.run_once(cfg, conn, lambda p: [], now=now, warnings=warnings)
-    monitor.run_once(cfg, conn, lambda p: [], now=now + __import__("datetime").timedelta(hours=5),
-                     warnings=warnings)
-    assert warnings == []
+    monitor.run_once(cfg, conn, lambda p: [], now=now + dt.timedelta(hours=5), warnings=warnings)
+    assert not any("liefert seit" in w for w in warnings)
 
 
 def test_between_profiles_jitter_hook(conn, cfg, make_ad, now):

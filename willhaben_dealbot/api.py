@@ -178,12 +178,30 @@ def parse_search_response(data) -> list[Ad]:
     return ads
 
 
-def search_ads(profile, get_json=None) -> list[Ad]:
+def search_ads_page(profile, page: int = 1, get_json=None) -> list[Ad]:
+    params = build_search_params(profile, page=page)
     if get_json is None:
-        params = build_search_params(profile)
         get_json = lambda: http_get_json(SEARCH_URL, params=params)
     data = fetch_with_backoff(get_json)
     return parse_search_response(data)
+
+
+def search_ads(profile, get_json=None) -> list[Ad]:
+    return search_ads_page(profile, page=1, get_json=get_json)
+
+
+def search_ads_paged(profile, max_ads: int = 300, get_json=None, progress=None) -> list[Ad]:
+    ads: list[Ad] = []
+    page = 1
+    while len(ads) < max_ads:
+        batch = search_ads_page(profile, page=page, get_json=get_json)
+        if not batch:
+            break
+        ads.extend(batch)
+        page += 1
+        if progress is not None:
+            progress(min(len(ads), max_ads), max_ads)
+    return ads[:max_ads]
 
 
 def fetch_ad_detail(ad_id: str, get_json=None) -> dict:

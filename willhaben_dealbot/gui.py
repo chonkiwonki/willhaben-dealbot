@@ -8,8 +8,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import db as db_module
-from .api import search_ads
-from .config import Config, SearchProfile, load_config, save_config
+from .api import search_ads, search_ads_paged
+from .config import Config, SearchProfile, load_config, load_example_profiles, save_config
 from .monitor import run_once
 from .notify import (ICON_PATH, AcousticAlert, MultiNotifier, NtfyNotifier,
                      WindowsToastNotifier, flash_window)
@@ -62,7 +62,10 @@ class MonitorThread(threading.Thread):
             try:
                 warnings: list[str] = []
                 results = run_once(self.cfg, conn, search_ads, notifier=notifier, now=None,
-                                   between_profiles=lambda: self._sleep_jitter(), warnings=warnings)
+                                   between_profiles=lambda: self._sleep_jitter(), warnings=warnings,
+                                   progress_cb=lambda p, d, t: self.out_queue.put(
+                                       ("log", f"Profil {p}: Warm-up läuft... {d}/{t}")),
+                                   paged_search_fn=lambda p, cb: search_ads_paged(p, progress=cb))
                 for warning in warnings:
                     self.out_queue.put(("log", f"⚠️ {warning}"))
                 for profile_name, hits in results.items():
@@ -83,40 +86,54 @@ class MonitorThread(threading.Thread):
         self.stop_event.set()
 
 
+DEFAULT_SETUP_PROFILES = ("thermomix", "skitouren", "dewalt_set", "iphone13")
+
+
+def default_setup_selection(examples: list[SearchProfile]) -> list[str]:
+    return [p.name for p in examples if p.name in DEFAULT_SETUP_PROFILES]
+
+
+def build_setup_config(topic: str, selected_names: list[str],
+                       examples: list[SearchProfile]) -> Config:
+    profiles = [p for p in examples if p.name in selected_names]
+    if not profiles:
+        profiles = [SearchProfile(name="profil1", keywords="willhaben")]
+    return Config(ntfy_topic=topic, profiles=profiles)
+
+
 class SetupDialog(ctk.CTkToplevel if ctk else object):
     def __init__(self, master, on_save):
         super().__init__(master)
         self.on_save = on_save
         self.title("Erst-Einrichtung - willhaben-dealbot")
-        self.geometry("520x470")
+        self.geometry("560x560")
         ctk.CTkLabel(self, text="🛒 Willkommen beim willhaben-dealbot!",
-                     font=ctk.CTkFont(size=16, weight="bold")).pack(pady=(18, 4))
-        ctk.CTkLabel(self, text="Bitte einmalig ausfüllen:",
-                     font=ctk.CTkFont(size=12)).pack(pady=(0, 10))
-        self.entries = {}
-        for label, key in [("ntfy.sh Topic (z. B. willhaben-dana-x7k2p)", "topic"),
-                           ("Suchbegriff (z. B. iPhone 14)", "keywords"),
-                           ("Preis von (EUR, leer = egal)", "pmin"),
-                           ("Preis bis (EUR, leer = egal)", "pmax")]:
-            ctk.CTkLabel(self, text=label).pack(anchor="w", padx=25)
-            entry = ctk.CTkEntry(self, width=460, height=32, corner_radius=6)
-            entry.pack(padx=25, pady=(0, 8))
-            self.entries[key] = entry
+                     font=ctk.CTkFont(size=16, weight="bold")).pack(pady=(16, 4))
+        ctk.CTkLabel(self, text="ntfy.sh Topic (Push aufs Handy):",
+                     font=ctk.CTkFont(size=12)).pack(anchor="w", padx=25)
+        self.topic_entry = ctk.CTkEntry(self, width=500, height=32, corner_radius=6,
+                                       placeholder_text="z. B. willhaben-dana-x7k2p")
+        self.topic_entry.pack(padx=25, pady=(0, 10))
+        ctk.CTkLabel(self, text="Vorgefertigte Suchprofile übernehmen:",
+                     font=ctk.CTkFont(size=12, weight="bold")).pack(anchor="w", padx=25)
+        self.examples = load_example_profiles()
+        defaults = default_setup_selection(self.examples)
+        box = ctk.CTkScrollableFrame(self, width=500, height=260)
+        box.pack(padx=25, pady=5, fill="x")
+        self.checks = {}
+        for p in self.examples:
+            var = ctk.BooleanVar(value=p.name in defaults)
+            cb = ctk.CTkCheckBox(box, text=f"{p.name}  ({p.keywords}, {p.price_min}-{p.price_max} €)",
+                                variable=var)
+            cb.pack(anchor="w", pady=2)
+            self.checks[p.name] = var
         ctk.CTkButton(self, text="Speichern und starten", height=36, corner_radius=8,
-                      command=self._save).pack(pady=14)
+                      command=self._save).pack(pady=12)
 
     def _save(self):
-        def val(key):
-            return self.entries[key].get().strip()
         try:
-            cfg = Config(
-                ntfy_topic=val("topic"),
-                profiles=[SearchProfile(
-                    name="profil1", keywords=val("keywords") or "willhaben",
-                    price_min=float(val("pmin").replace(",", ".")) if val("pmin") else None,
-                    price_max=float(val("pmax").replace(",", ".")) if val("pmax") else None,
-                )],
-            )
+            selected = [name for name, var in self.checks.items() if var.get()]
+            cfg = build_setup_config(self.topic_entry.get().strip(), selected, self.examples)
             save_config(cfg, DEFAULT_CONFIG)
             self.on_save(cfg)
         except Exception as exc:
