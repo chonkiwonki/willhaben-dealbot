@@ -1,3 +1,5 @@
-# Laufzeit: nur Python-Standardbibliothek (keine Installation nötig).
-# Für die Tests wird pytest benötigt:
+# Laufzeit (CLI): nur Python-Standardbibliothek.
+# GUI (dealbot_gui.py / WillhabenDealbot.exe):
+customtkinter>=5.2
+# Tests:
 pytest>=7.0

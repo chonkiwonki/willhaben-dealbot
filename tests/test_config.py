@@ -61,6 +61,28 @@ def test_missing_file_raises(tmp_path):
         load_config(tmp_path / "fehlt.ini")
 
 
+def test_save_config_roundtrip(tmp_path):
+    from willhaben_dealbot.config import save_config, Config, SearchProfile
+    path = tmp_path / "config.ini"
+    path.write_text(INI, encoding="utf-8")
+    cfg = load_config(path)
+    cfg.profiles.append(SearchProfile(name="neu", keywords="skitouren", price_min=100.0,
+                                      price_max=500.0, exclude_keywords=["defekt"],
+                                      bundesland="tirol", deal_threshold_percent=25.0))
+    save_config(cfg, path)
+    reloaded = load_config(path)
+    assert reloaded.telegram_token == "111:TOKEN"
+    assert reloaded.default_exclude_keywords == ["defekt", "ersatzteil", "tausch", "bastler"]
+    names = [p.name for p in reloaded.profiles]
+    assert names == ["iphone", "rad", "neu"]
+    neu = reloaded.profiles[2]
+    assert neu.keywords == "skitouren"
+    assert neu.price_min == 100.0 and neu.price_max == 500.0
+    assert neu.exclude_keywords == ["defekt"]
+    assert neu.bundesland == "tirol"
+    assert neu.deal_threshold_percent == 25.0
+
+
 def test_env_vars_override_telegram_credentials(tmp_path, monkeypatch):
     path = tmp_path / "config.ini"
     path.write_text("[DEFAULT]\ntelegram_bot_token = datei-token\ntelegram_chat_id = 111\n"

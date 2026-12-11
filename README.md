@@ -4,6 +4,18 @@
 
 Alles läuft lokal auf deinem Computer. Keine Programmierkenntnisse nötig: exe doppelklicken, `config.ini` ausfüllen, fertig.
 
+## Bedienung: alles über die GUI
+
+Die exe **WillhabenDealbot.exe** (aus den Releases, siehe unten) startet eine grafische Oberfläche (dunkles Theme, 1100x700) — es ist kein Konsolenfenster nötig:
+
+- **Start/Stop-Button** oben links startet/beendet die Überwachung; daneben siehst du den Status („läuft“) und „nächste Abfrage in X Sekunden“. Das Monitoring läuft in einem Hintergrund-Thread, die GUI bleibt immer bedienbar; Stop beendet sauber.
+- **Tab „Deals“:** Live-Tabelle aller gefundenen Deals (Zeit, Titel, Preis, Deal-Score in %). **Doppelklick auf eine Zeile** öffnet die Anzeige im Standard-Browser. Darunter ein Log der letzten Meldungen (max. 200 Zeilen). Oben rechts: **„📨 Testnachricht senden“**.
+- **Tab „Suchprofile“:** alle Profile aus der `config.ini` werden angezeigt und können **hinzugefügt, bearbeitet und gelöscht** werden. „💾 In config.ini speichern“ schreibt die Änderungen zurück in die Datei — die exe funktioniert danach auch ohne GUI weiter.
+- **Tab „Statistik“:** Median-Preisentwicklung des gewählten Profils als Diagramm (aus `price_stats`) sowie die Zähler „Deals heute“ und „aktive Profile“.
+- **Erststart ohne config.ini:** geführter Einrichtungsdialog fragt Telegram-Token, Chat-ID, Suchbegriff und Preisbereich ab und legt automatisch ein Profil an.
+
+Die `config.ini` bleibt als **optionale Feinjustierung** (z. B. Kategorie-IDs, Deal-Schwellen, globale Ausschlussliste) — alles Wesentliche geht aber über die GUI.
+
 ## Wie es funktioniert
 
 - Die JSON-Endpunkte der willhaben-Weboberfläche werden abgefragt (Suche mit Keyword, Kategorie, Preisbereich, Bundesland; Anzeigen-Details über `publicapi.willhaben.at`).
@@ -63,6 +75,8 @@ Du bekommst sofort „✅ willhaben-dealbot: Telegram-Verbindung funktioniert!".
 
 ### 3. exe herunterladen (damit „Doppelklick" funktioniert)
 
+Die GUI-exe wird automatisch gebaut und als Release veröffentlicht, sobald ein Tag `v*` gepusht wird (Workflow `.github/workflows/build-exe.yml`, baut mit `pyinstaller --onefile --windowed --icon icon.ico` — also **ohne schwarzes Konsolenfenster**):
+
 Die fertige exe wird automatisch gebaut und als Release veröffentlicht, sobald ein Tag `v*` gepusht wird (Workflow `.github/workflows/build-exe.yml`):
 
 1. Auf der GitHub-Seite des Repos zu **Releases** gehen.
@@ -71,7 +85,7 @@ Die fertige exe wird automatisch gebaut und als Release veröffentlicht, sobald 
 4. `config.ini` mit einem Texteditor öffnen (Rechtsklick → „Öffnen mit“ → Editor), Telegram-Token/Chat-ID eintragen und die Suchprofile anpassen.
 5. **`WillhabenDealbot.exe` doppelklicken** – die Datenbank `dealbot.db` wird automatisch daneben angelegt.
 
-Zum Selbstbauen geht weiterhin: `pip install pyinstaller` und `pyinstaller --onefile --name WillhabenDealbot dealbot.py` (Ergebnis in `dist/`).
+Zum Selbstbauen: `pip install -r requirements.txt pyinstaller` und `pyinstaller --onefile --windowed --name WillhabenDealbot --icon icon.ico dealbot_gui.py` (Ergebnis in `dist/`). Die reine Konsolen-Version bleibt verfügbar: `python dealbot.py run`.
 
 ### 3b. Alternative: Nur Cron-Modus auf GitHub (ohne lokalen PC)
 
@@ -119,7 +133,7 @@ pip install -r requirements.txt
 pytest
 ```
 
-Alle 45 Tests laufen mit gemockten API-Antworten – es wird kein echtes Netzwerk angefragt.
+Alle 47 Tests laufen mit gemockten API-Antworten – es wird kein echtes Netzwerk angefragt.
 
 ## Hinweise
 

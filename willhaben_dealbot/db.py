@@ -16,7 +16,7 @@ CREATE TABLE IF NOT EXISTS ads (
     last_alert TEXT
 );
 CREATE TABLE IF NOT EXISTS price_stats (
-    profile TEXT PRIMARY KEY,
+    profile TEXT NOT NULL,
     median REAL,
     sample_size INTEGER NOT NULL,
     updated_at TEXT NOT NULL
@@ -48,6 +48,17 @@ def connect(path: str) -> sqlite3.Connection:
     columns = [row["name"] for row in conn.execute("PRAGMA table_info(ads)").fetchall()]
     if "last_alert" not in columns:
         conn.execute("ALTER TABLE ads ADD COLUMN last_alert TEXT")
+    row = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'price_stats'"
+    ).fetchone()
+    if row and "PRIMARY KEY" in (row["sql"] or "").upper():
+        conn.executescript(
+            "ALTER TABLE price_stats RENAME TO price_stats_old;"
+            "CREATE TABLE price_stats ("
+            " profile TEXT NOT NULL, median REAL, sample_size INTEGER NOT NULL, updated_at TEXT NOT NULL);"
+            "INSERT INTO price_stats SELECT profile, median, sample_size, updated_at FROM price_stats_old;"
+            "DROP TABLE price_stats_old;"
+        )
     conn.commit()
     return conn
 
@@ -103,19 +114,39 @@ def set_state(conn: sqlite3.Connection, key: str, value: str) -> None:
     conn.commit()
 
 
-def upsert_price_stat(conn: sqlite3.Connection, profile: str, median: float | None,
+def insert_price_stat(conn: sqlite3.Connection, profile: str, median: float | None,
                       sample_size: int, now: datetime) -> None:
     conn.execute(
-        "INSERT INTO price_stats (profile, median, sample_size, updated_at) VALUES (?, ?, ?, ?)"
-        " ON CONFLICT(profile) DO UPDATE SET median = excluded.median,"
-        " sample_size = excluded.sample_size, updated_at = excluded.updated_at",
+        "INSERT INTO price_stats (profile, median, sample_size, updated_at) VALUES (?, ?, ?, ?)",
         (profile, median, sample_size, now.isoformat()),
     )
     conn.commit()
 
 
 def get_price_stat(conn: sqlite3.Connection, profile: str) -> sqlite3.Row | None:
-    return conn.execute("SELECT * FROM price_stats WHERE profile = ?", (profile,)).fetchone()
+    return conn.execute(
+        "SELECT * FROM price_stats WHERE profile = ? ORDER BY updated_at DESC LIMIT 1", (profile,)
+    ).fetchone()
+
+
+def get_price_stat_history(conn: sqlite3.Connection, profile: str) -> list[sqlite3.Row]:
+    return conn.execute(
+        "SELECT updated_at, median, sample_size FROM price_stats WHERE profile = ?"
+        " AND median IS NOT NULL ORDER BY updated_at ASC",
+        (profile,),
+    ).fetchall()
+
+
+def count_events_since(conn: sqlite3.Connection, since: datetime) -> int:
+    row = conn.execute(
+        "SELECT COUNT(*) AS n FROM events WHERE created_at >= ?", (since.isoformat(),)
+    ).fetchone()
+    return row["n"]
+
+
+def count_distinct_profiles(conn: sqlite3.Connection) -> int:
+    row = conn.execute("SELECT COUNT(DISTINCT profile) AS n FROM ads").fetchone()
+    return row["n"]
 
 
 def profile_prices(conn: sqlite3.Connection, profile: str) -> list[float]:
