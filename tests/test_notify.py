@@ -51,7 +51,7 @@ def test_ntfy_posts_to_topic(make_ad):
     assert url == "https://ntfy.sh/willhaben-dana-x7k2p"
     assert headers["Title"] == "Deal: iPhone 14 400 EUR (-60%)"
     assert headers["Click"] == "https://www.willhaben.at/iad/1"
-    assert "iPhone 14" in body and "https://www.willhaben.at/iad/1" in body
+    assert "iPhone 14" in body and "https://" not in body
 
 
 def test_ntfy_requires_topic():

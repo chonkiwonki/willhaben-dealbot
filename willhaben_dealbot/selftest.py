@@ -1,5 +1,14 @@
 from __future__ import annotations
 
+import re
+
+_URL_RE = re.compile(r"https?://\S+")
+
+
+def clean_detail(text: str) -> str:
+    """Lange URLs in Fehlertexten kürzen, damit die Ampelzeile im GUI lesbar bleibt."""
+    return _URL_RE.sub(lambda m: m.group(0).split("?")[0].rsplit("/", 1)[0], str(text))
+
 
 def run_selftest(cfg, api_check=None) -> dict[str, tuple[bool, str]]:
     """Selbsttest beim Start: config, API, ntfy. Ergebnis: Name -> (ok, detail)."""
@@ -13,7 +22,7 @@ def run_selftest(cfg, api_check=None) -> dict[str, tuple[bool, str]]:
             api_check()
             results["api"] = (True, "willhaben-API erreichbar")
         except Exception as exc:
-            results["api"] = (False, f"API-Fehler: {exc}")
+            results["api"] = (False, clean_detail(f"API-Fehler: {exc}"))
     if cfg.ntfy_topic:
         results["ntfy"] = (True, f"Topic konfiguriert ({cfg.ntfy_topic})")
     else:

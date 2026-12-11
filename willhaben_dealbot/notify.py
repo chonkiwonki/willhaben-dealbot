@@ -67,7 +67,8 @@ def _post(url: str, body: str, headers: dict, timeout: int = 30) -> bool:
         with urllib.request.urlopen(request, timeout=timeout) as response:
             return 200 <= response.status < 300
     except urllib.error.URLError as exc:
-        raise RuntimeError(f"HTTP-POST fehlgeschlagen ({url}): {exc}") from exc
+        from .api import short_url
+        raise RuntimeError(f"HTTP-POST fehlgeschlagen ({short_url(url)}): {exc}") from exc
 
 
 class NtfyNotifier:

@@ -31,6 +31,15 @@ class UnexpectedSchemaError(ApiError):
     pass
 
 
+def short_url(url: str) -> str:
+    """URL auf 'https://host' kürzen, damit Fehlermeldungen in GUI/Log nicht ausufern."""
+    try:
+        parts = urllib.parse.urlsplit(url)
+        return f"{parts.scheme}://{parts.netloc}"
+    except ValueError:
+        return "<url>"
+
+
 @dataclass
 class Ad:
     ad_id: str
@@ -55,13 +64,13 @@ def http_get_json(url: str, params: dict | None = None, timeout: int = DEFAULT_T
         with urllib.request.urlopen(request, timeout=timeout) as response:
             payload = response.read().decode("utf-8")
     except urllib.error.HTTPError as exc:
-        raise ApiError(f"HTTP {exc.code} für {url}") from exc
+        raise ApiError(f"HTTP {exc.code} ({short_url(url)})") from exc
     except urllib.error.URLError as exc:
-        raise ApiError(f"Netzwerkfehler für {url}: {exc.reason}") from exc
+        raise ApiError(f"Netzwerkfehler ({short_url(url)}): {exc.reason}") from exc
     try:
         return json.loads(payload)
     except json.JSONDecodeError as exc:
-        raise ApiError(f"Ungültige JSON-Antwort von {url}") from exc
+        raise ApiError(f"Ungültige JSON-Antwort ({short_url(url)})") from exc
 
 
 def fetch_with_backoff(get_json, max_retries: int = MAX_RETRIES,
@@ -79,7 +88,7 @@ def fetch_with_backoff(get_json, max_retries: int = MAX_RETRIES,
                 break
             sleep(delay)
             delay = min(delay * 2, max_seconds)
-    raise ApiError(f"Anfrage nach {max_retries + 1} Versuchen fehlgeschlagen: {last_error}")
+    raise ApiError(f"Anfrage nach {max_retries + 1} Versuchen fehlgeschlagen: {last_error}")  # noqa: E501
 
 
 def build_search_params(profile, page: int = 1) -> dict:
