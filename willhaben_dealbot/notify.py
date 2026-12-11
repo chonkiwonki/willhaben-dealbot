@@ -11,14 +11,15 @@ import zlib
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from .config import bundled_file
+
 try:
     from zoneinfo import ZoneInfo
     VIENNA = ZoneInfo("Europe/Vienna")
 except Exception:
     VIENNA = timezone(timedelta(hours=1), name="CET")  # Fallback, falls tzdata fehlt
 NTFY_BASE_URL = "https://ntfy.sh"
-PROGRAM_DIR = Path(__file__).resolve().parent.parent
-ICON_PATH = PROGRAM_DIR / "icon.ico"
+ICON_PATH = bundled_file("icon.ico")
 
 
 def format_price(price: float | None) -> str:

@@ -2,8 +2,28 @@ from __future__ import annotations
 
 import configparser
 import os
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
+
+
+def program_dir() -> Path:
+    """Programmordner: neben der exe (gefroren) bzw. Repo-Root (normal)."""
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent
+    return Path(__file__).resolve().parent.parent
+
+
+PROGRAM_DIR = program_dir()
+
+
+def bundled_file(name: str) -> Path:
+    """Datei aus dem PyInstaller-Bundle (_MEIPASS) oder aus dem Programmordner."""
+    if getattr(sys, "frozen", False):
+        candidate = Path(sys._MEIPASS) / name
+        if candidate.is_file():
+            return candidate
+    return PROGRAM_DIR / name
 
 
 DEFAULT_DEAL_THRESHOLD_PERCENT = 35.0
@@ -42,11 +62,11 @@ def _parse_bool(raw: str, default: bool) -> bool:
     return default
 
 
-EXAMPLE_CONFIG = Path(__file__).resolve().parent.parent / "config.example.ini"
+EXAMPLE_CONFIG = bundled_file("config.example.ini")
 
 
-def load_example_profiles(path: str | Path = EXAMPLE_CONFIG) -> list[SearchProfile]:
-    return load_config(path).profiles
+def load_example_profiles(path: str | Path | None = None) -> list[SearchProfile]:
+    return load_config(path or bundled_file("config.example.ini")).profiles
 
 
 def _parse_optional_float(raw: str) -> float | None:

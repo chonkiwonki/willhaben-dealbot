@@ -10,13 +10,12 @@ from pathlib import Path
 
 from . import db as db_module
 from .api import search_ads, search_ads_paged
-from .config import load_config
+from .config import PROGRAM_DIR, load_config
 from .monitor import run_once
 from .notify import MultiNotifier, NtfyNotifier, WindowsToastNotifier, format_price
 
 log = logging.getLogger("willhaben_dealbot")
 
-PROGRAM_DIR = Path(__file__).resolve().parent.parent
 DEFAULT_CONFIG = PROGRAM_DIR / "config.ini"
 LOG_FILE = PROGRAM_DIR / "dealbot.log"
 LOG_MAX_BYTES = 5 * 1024 * 1024

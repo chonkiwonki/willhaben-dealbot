@@ -46,3 +46,12 @@ def test_db_busy_timeout_and_wal(conn):
     assert conn.execute("PRAGMA busy_timeout").fetchone()[0] == 30000
     mode = conn.execute("PRAGMA journal_mode").fetchone()[0]
     assert mode.lower() == "wal"
+
+
+def test_program_dir_and_bundled_example_config():
+    from willhaben_dealbot.config import bundled_file, program_dir, EXAMPLE_CONFIG
+    import sys
+    if not getattr(sys, "frozen", False):
+        assert program_dir().name == "willhaben-dealbot"
+    assert EXAMPLE_CONFIG.is_file()
+    assert bundled_file("config.example.ini").is_file()

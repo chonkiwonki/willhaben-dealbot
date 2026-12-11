@@ -9,7 +9,8 @@ from pathlib import Path
 
 from . import db as db_module
 from .api import search_ads, search_ads_paged
-from .config import Config, SearchProfile, load_config, load_example_profiles, save_config
+from .config import (PROGRAM_DIR, Config, SearchProfile, bundled_file, load_config,
+                     load_example_profiles, save_config)
 from .monitor import run_once
 from .notify import (ICON_PATH, AcousticAlert, MultiNotifier, NtfyNotifier,
                      WindowsToastNotifier, flash_window)
@@ -25,7 +26,6 @@ except ImportError:
     ttk = None
 
 LOG_MAX_LINES = 200
-PROGRAM_DIR = Path(__file__).resolve().parent.parent
 DEFAULT_CONFIG = PROGRAM_DIR / "config.ini"
 
 

@@ -96,7 +96,7 @@ Die fertige exe wird automatisch gebaut und als Release veröffentlicht, sobald 
 4. `config.ini` mit einem Texteditor öffnen (Rechtsklick → „Öffnen mit“ → Editor), ntfy-Topic eintragen und die Suchprofile anpassen.
 5. **`WillhabenDealbot.exe` doppelklicken** – die Datenbank `dealbot.db` wird automatisch daneben angelegt.
 
-Zum Selbstbauen: `pip install -r requirements.txt pyinstaller` und `pyinstaller --onefile --windowed --name WillhabenDealbot --icon icon.ico --collect-all tzdata dealbot_gui.py` (Ergebnis in `dist/`; `--collect-all tzdata` ist nötig, damit die Zeitzone Europe/Vienna in der exe funktioniert). Die reine Konsolen-Version bleibt verfügbar: `python dealbot.py run`.
+Zum Selbstbauen: `pip install -r requirements.txt pyinstaller` und `pyinstaller --onefile --windowed --name WillhabenDealbot --icon icon.ico --collect-all tzdata --add-data "config.example.ini;." --add-data "icon.ico;." dealbot_gui.py` (Ergebnis in `dist/`; `--collect-all tzdata` für die Zeitzone Europe/Vienna, `--add-data` damit Beispiel-config und Icon in der exe liegen. Die exe erwartet `config.ini` **neben der exe**, nicht im Temp-Ordner). Die reine Konsolen-Version bleibt verfügbar: `python dealbot.py run`.
 
 ### 3b. Alternative: Nur Cron-Modus auf GitHub (ohne lokalen PC)
 
