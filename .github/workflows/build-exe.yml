@@ -1,0 +1,35 @@
+name: Build exe (Release)
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Repo auschecken
+        uses: actions/checkout@v4
+
+      - name: Python 3.12 einrichten
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Abhängigkeiten installieren
+        run: pip install -r requirements.txt
+
+      - name: PyInstaller installieren
+        run: pip install pyinstaller
+
+      - name: exe bauen
+        run: pyinstaller --onefile --name WillhabenDealbot dealbot.py
+
+      - name: exe als GitHub-Release anhängen
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/WillhabenDealbot.exe

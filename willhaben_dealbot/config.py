@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import configparser
+import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -54,8 +55,14 @@ def load_config(path: str | Path) -> Config:
 
     cfg = Config()
     defaults = parser.defaults()
-    cfg.telegram_token = defaults.get("telegram_bot_token", "").strip()
-    cfg.telegram_chat_id = defaults.get("telegram_chat_id", "").strip()
+    cfg.telegram_token = (
+        os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+        or defaults.get("telegram_bot_token", "").strip()
+    )
+    cfg.telegram_chat_id = (
+        os.environ.get("TELEGRAM_CHAT_ID", "").strip()
+        or defaults.get("telegram_chat_id", "").strip()
+    )
     cfg.min_interval_seconds = int(defaults.get("min_interval_seconds", "180").strip() or 180)
     cfg.db_path = defaults.get("db_path", "dealbot.db").strip() or "dealbot.db"
     raw_excludes = defaults.get("default_exclude_keywords", "").strip()

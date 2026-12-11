@@ -61,6 +61,17 @@ def test_missing_file_raises(tmp_path):
         load_config(tmp_path / "fehlt.ini")
 
 
+def test_env_vars_override_telegram_credentials(tmp_path, monkeypatch):
+    path = tmp_path / "config.ini"
+    path.write_text("[DEFAULT]\ntelegram_bot_token = datei-token\ntelegram_chat_id = 111\n"
+                    "[search:x]\nkeywords = rad\n", encoding="utf-8")
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "env-token")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "222")
+    cfg = load_config(path)
+    assert cfg.telegram_token == "env-token"
+    assert cfg.telegram_chat_id == "222"
+
+
 def test_profile_without_keywords_is_skipped(tmp_path):
     path = tmp_path / "config.ini"
     path.write_text("[DEFAULT]\n\n[search:leer]\nkeywords =\n", encoding="utf-8")

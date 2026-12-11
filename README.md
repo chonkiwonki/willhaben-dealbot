@@ -61,16 +61,28 @@ python dealbot.py test-telegram
 
 Du bekommst sofort „✅ willhaben-dealbot: Telegram-Verbindung funktioniert!".
 
-### 3. exe bauen (damit „Doppelklick" funktioniert)
+### 3. exe herunterladen (damit „Doppelklick" funktioniert)
 
-Im Ordner des Projekts in der Eingabeaufforderung (`cmd`) ausführen:
+Die fertige exe wird automatisch gebaut und als Release veröffentlicht, sobald ein Tag `v*` gepusht wird (Workflow `.github/workflows/build-exe.yml`):
 
-```
-pip install pyinstaller
-pyinstaller --onefile --name willhaben-dealbot dealbot.py
-```
+1. Auf der GitHub-Seite des Repos zu **Releases** gehen.
+2. Beim neuesten Release die Datei **`WillhabenDealbot.exe`** herunterladen.
+3. Die exe in einen **eigenen Ordner** legen (z. B. `C:\willhaben-dealbot`) und die Datei `config.ini.example` aus dem Repo daneben kopieren und in **`config.ini`** umbenennen.
+4. `config.ini` mit einem Texteditor öffnen (Rechtsklick → „Öffnen mit“ → Editor), Telegram-Token/Chat-ID eintragen und die Suchprofile anpassen.
+5. **`WillhabenDealbot.exe` doppelklicken** – die Datenbank `dealbot.db` wird automatisch daneben angelegt.
 
-Danach liegt im Unterordner `dist` die Datei **`willhaben-dealbot.exe`**. Diese zusammen mit der ausgefüllten `config.ini` in **einen gemeinsamen Ordner** legen und die exe **doppelklicken**. Die Datenbank `dealbot.db` wird automatisch daneben angelegt.
+Zum Selbstbauen geht weiterhin: `pip install pyinstaller` und `pyinstaller --onefile --name WillhabenDealbot dealbot.py` (Ergebnis in `dist/`).
+
+### 3b. Alternative: Nur Cron-Modus auf GitHub (ohne lokalen PC)
+
+Das Repo kann stattdessen direkt auf GitHub laufen (Workflow `.github/workflows/monitor.yml`, alle 30 Minuten per Cron):
+
+1. **Repo privat halten** (keine öffentlichen Releases/Logs mit Daten).
+2. In den Repo-Einstellungen unter **Settings → Secrets and variables → Actions** zwei Secrets anlegen: `TELEGRAM_BOT_TOKEN` und `TELEGRAM_CHAT_ID`.
+3. Eine `config.ini` **ohne** Token/Chat-ID (die kommen aus den Secrets, Umgebungsvariablen `TELEGRAM_BOT_TOKEN`/`TELEGRAM_CHAT_ID` haben Vorrang) mit den gewünschten Suchprofilen ins Repo committen.
+4. Fertig – Treffer kommen als **Telegram-Push direkt aufs Handy**, ganz ohne Doppelklick. Manuell testen: Reiter **Actions → „willhaben-dealbot (Cron)“ → „Run workflow“**.
+
+Die SQLite-Datenbank (`dealbot.db`) wird zwischen den Läufen über den Actions-Cache gesichert, damit keine Doppel-Alarme entstehen.
 
 ### 4. Dealbot laufen lassen
 
@@ -107,10 +119,10 @@ pip install -r requirements.txt
 pytest
 ```
 
-Alle 44 Tests laufen mit gemockten API-Antworten – es wird kein echtes Netzwerk angefragt.
+Alle 45 Tests laufen mit gemockten API-Antworten – es wird kein echtes Netzwerk angefragt.
 
 ## Hinweise
 
 - Das Tool nutzt die öffentlichen JSON-Endpunkte der willhaben-Weboberfläche. Die genauen Endpunkt-Adressen und Parameter stehen als Konstanten oben in `willhaben_dealbot/api.py` und können bei Änderungen durch willhaben dort angepasst werden.
-- Bitte die Nutzungsbedingungen von willhaben.at beachten; durch das 3-Minuten-Limit und Backoff wird die Seite geschont.
-- Token und Chat-ID nie weitergeben – die `config.ini` liegt nur lokal auf deinem Rechner.
+- Bitte die Nutzungsbedingungen von willhaben.at beachten; durch das 3-Minuten-Limit, Backoff und Jitter wird die Seite geschont.
+- Token und Chat-ID nie weitergeben oder committen – lokal liegen sie in der `config.ini`, im Cron-Modus kommen sie aus den GitHub Secrets. Im Cron-Modus das Repo **privat** lassen.
