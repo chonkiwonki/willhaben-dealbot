@@ -58,8 +58,7 @@ def deal_body(hit) -> str:
     return (f"{kind}: {ad.title}\n"
             f"Preis: {format_price(ad.price)}{old}\n"
             f"Deal-Score: {score}\n"
-            f"Eingestellt {age}\n"
-            f"{ad.url}")
+            f"Eingestellt {age}")
 
 
 def _post(url: str, body: str, headers: dict, timeout: int = 30) -> bool:

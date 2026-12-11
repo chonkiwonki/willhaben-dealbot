@@ -25,7 +25,7 @@ def test_deal_title_format(make_ad):
     assert deal_title(hit) == "Deal: iPhone 14 400 EUR (-60%)"
 
 
-def test_deal_body_contains_link_price_score(make_ad):
+def test_deal_body_has_no_raw_url_but_click_header(make_ad):
     hit = Hit(kind="price_drop", ad=make_ad("1", title="iPhone 14", price=420.0, minutes_ago=30),
               profile="p", old_price=500.0, deal_score=16.0, median=500.0)
     body = deal_body(hit)
@@ -33,8 +33,8 @@ def test_deal_body_contains_link_price_score(make_ad):
     assert "iPhone 14" in body
     assert "420,00 €" in body and "500,00 €" in body
     assert "-16 %" in body
-    assert "https://www.willhaben.at/iad/1" in body
     assert "vor 30 Minuten" in body
+    assert "https://" not in body  # URL nur noch als Click-Header, nicht als Text
 
 
 def test_ntfy_posts_to_topic(make_ad):
