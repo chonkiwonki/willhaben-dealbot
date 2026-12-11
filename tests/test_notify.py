@@ -87,6 +87,26 @@ def test_toast_notifier_noop_off_windows():
         assert toast.notify(None) is False
 
 
+def test_toast_make_toast_supports_both_signatures():
+    from willhaben_dealbot.notify import WindowsToastNotifier
+
+    class NewStyle:
+        def __init__(self, app_id, title, msg, duration="short", on_click=None):
+            self.title = title
+
+    class OldStyle:
+        def __init__(self, app_id, notification=None, duration="short", on_click=None):
+            self.notification = notification
+
+    for cls in (NewStyle, OldStyle):
+        toast = WindowsToastNotifier(sound=False)
+        toast._Notification = cls
+        toast._audio = None
+        t = toast._make_toast("Deal: X 100 EUR (-50%)")
+        assert getattr(t, "title", None) == "Deal: X 100 EUR (-50%)" or \
+               getattr(t, "notification", None) == "Deal: X 100 EUR (-50%)"
+
+
 def test_acoustic_alert_disabled_is_noop():
     alert = AcousticAlert(enabled=False, volume=80)
     alert.play()

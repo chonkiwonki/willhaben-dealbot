@@ -90,11 +90,38 @@ class WindowsToastNotifier:
 
     def __init__(self, sound: bool = True):
         self.sound = sound
-        self._winotify = None
+        self._Notification = None
+        self._audio = None
         if self._is_windows():
             from winotify import Notification, audio
             self._Notification = Notification
             self._audio = audio
+
+    def _make_toast(self, title: str, on_click=None, duration: str = "long"):
+        import inspect
+        params = inspect.signature(self._Notification.__init__).parameters
+        kwargs = {"app_id": "willhaben-dealbot", "duration": duration}
+        if "notification" in params:
+            kwargs["notification"] = title
+        else:
+            kwargs["title"] = title
+            kwargs["msg"] = ""
+        if "on_click" in params and on_click is not None:
+            kwargs["on_click"] = on_click
+        toast = self._Notification(**kwargs)
+        icon = str(ICON_PATH) if ICON_PATH.is_file() else None
+        if icon and hasattr(toast, "set_icon"):
+            toast.set_icon(icon)
+        if self.sound and hasattr(toast, "set_audio") and self._audio is not None:
+            sound = getattr(self._audio, "DefaultNotificationSound", None)
+            if sound is not None:
+                try:
+                    toast.set_audio(sound, loop=False)
+                except Exception:
+                    pass
+        if on_click is not None and "on_click" not in params and hasattr(toast, "on_click"):
+            toast.on_click = on_click
+        return toast
 
     @staticmethod
     def _is_windows() -> bool:
@@ -102,29 +129,16 @@ class WindowsToastNotifier:
         return sys.platform.startswith("win")
 
     def notify(self, hit) -> bool:
-        if not self._is_windows():
+        if not self._is_windows() or self._Notification is None:
             return False
-        toast = self._Notification(
-            app_id="willhaben-dealbot",
-            notification=deal_title(hit),
-            on_click=lambda: webbrowser.open(hit.ad.url),
-            duration="long",
-        )
-        icon = str(ICON_PATH) if ICON_PATH.is_file() else None
-        if icon:
-            toast.set_icon(icon)
-        if self.sound:
-            try:
-                toast.set_audio(self._audio.DefaultNotificationSound, loop=False)
-            except Exception:
-                pass
+        toast = self._make_toast(deal_title(hit), on_click=lambda: webbrowser.open(hit.ad.url))
         toast.show()
         return True
 
     def send_message(self, text: str) -> bool:
-        if not self._is_windows():
+        if not self._is_windows() or self._Notification is None:
             return False
-        toast = self._Notification(app_id="willhaben-dealbot", notification=text, duration="short")
+        toast = self._make_toast(text, duration="short")
         toast.show()
         return True
 

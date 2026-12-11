@@ -28,7 +28,7 @@ DEFAULT_CONFIG = PROGRAM_DIR / "config.ini"
 
 
 class QueueNotifier:
-    def __init__(self, out_queue: queue.Queue, notifier: MultiNotifier | None):
+    def __init__(self, out_queue: queue.Queue, notifier: "MultiNotifier | None"):
         self.out_queue = out_queue
         self.notifier = notifier
 
@@ -44,7 +44,7 @@ class QueueNotifier:
 
 class MonitorThread(threading.Thread):
     def __init__(self, cfg: Config, db_path: str, out_queue: queue.Queue,
-                 notifier: MultiNotifier | None):
+                 notifier: "MultiNotifier | None"):
         super().__init__(daemon=True)
         self.cfg = cfg
         self.db_path = db_path
@@ -75,8 +75,7 @@ class MonitorThread(threading.Thread):
         self.out_queue.put(("status", "gestoppt"))
 
     def _sleep_jitter(self):
-        delay = random.uniform(0, 60)
-        self.stop_event.wait(delay)
+        self.stop_event.wait(random.uniform(0, 60))
 
     def stop(self):
         self.stop_event.set()
@@ -87,34 +86,43 @@ class SetupDialog(ctk.CTkToplevel if ctk else object):
         super().__init__(master)
         self.on_save = on_save
         self.title("Erst-Einrichtung - willhaben-dealbot")
-        self.geometry("480x430")
-        ctk.CTkLabel(self, text="Willkommen! Bitte einmalig ausfüllen:",
-                     font=ctk.CTkFont(size=15, weight="bold")).pack(pady=(15, 10))
+        self.geometry("520x470")
+        ctk.CTkLabel(self, text="🛒 Willkommen beim willhaben-dealbot!",
+                     font=ctk.CTkFont(size=16, weight="bold")).pack(pady=(18, 4))
+        ctk.CTkLabel(self, text="Bitte einmalig ausfüllen:",
+                     font=ctk.CTkFont(size=12)).pack(pady=(0, 10))
         self.entries = {}
         for label, key in [("ntfy.sh Topic (z. B. willhaben-dana-x7k2p)", "topic"),
                            ("Suchbegriff (z. B. iPhone 14)", "keywords"),
                            ("Preis von (EUR, leer = egal)", "pmin"),
                            ("Preis bis (EUR, leer = egal)", "pmax")]:
-            ctk.CTkLabel(self, text=label).pack(anchor="w", padx=20)
-            entry = ctk.CTkEntry(self, width=440)
-            entry.pack(padx=20, pady=(0, 6))
+            ctk.CTkLabel(self, text=label).pack(anchor="w", padx=25)
+            entry = ctk.CTkEntry(self, width=460, height=32, corner_radius=6)
+            entry.pack(padx=25, pady=(0, 8))
             self.entries[key] = entry
-        ctk.CTkButton(self, text="Speichern und starten", command=self._save).pack(pady=12)
+        ctk.CTkButton(self, text="Speichern und starten", height=36, corner_radius=8,
+                      command=self._save).pack(pady=14)
 
     def _save(self):
         def val(key):
             return self.entries[key].get().strip()
-        cfg = Config(
-            ntfy_topic=val("topic"),
-            profiles=[SearchProfile(
-                name="profil1", keywords=val("keywords") or "willhaben",
-                price_min=float(val("pmin").replace(",", ".")) if val("pmin") else None,
-                price_max=float(val("pmax").replace(",", ".")) if val("pmax") else None,
-            )],
-        )
-        save_config(cfg, DEFAULT_CONFIG)
-        self.on_save(cfg)
-        self.destroy()
+        try:
+            cfg = Config(
+                ntfy_topic=val("topic"),
+                profiles=[SearchProfile(
+                    name="profil1", keywords=val("keywords") or "willhaben",
+                    price_min=float(val("pmin").replace(",", ".")) if val("pmin") else None,
+                    price_max=float(val("pmax").replace(",", ".")) if val("pmax") else None,
+                )],
+            )
+            save_config(cfg, DEFAULT_CONFIG)
+            self.on_save(cfg)
+        except Exception as exc:
+            import traceback
+            traceback.print_exc()
+            ctk.CTkLabel(self, text=f"Fehler: {exc}", text_color="#ff6b6b").pack(pady=5)
+        finally:
+            self.destroy()
 
 
 class DealbotApp(ctk.CTk if ctk else object):
@@ -125,16 +133,21 @@ class DealbotApp(ctk.CTk if ctk else object):
         self.thread: MonitorThread | None = None
         self.out_queue: queue.Queue = queue.Queue()
         self.countdown = 0
+        self.tray_icon = None
+        self._tray_running = False
 
         ctk.set_appearance_mode("dark")
         ctk.set_default_color_theme("blue")
         self.title("willhaben-dealbot")
         self.geometry("1100x700")
+        self.minsize(900, 560)
+        self.header_font = ctk.CTkFont(size=20, weight="bold")
+        self.mono_font = ctk.CTkFont(family="Consolas", size=11)
+        self.base_font = ctk.CTkFont(size=13)
 
         if not self.config_path.is_file():
             self.withdraw()
             SetupDialog(self, self._after_setup)
-            self.mainloop_hook = True
         else:
             self._load_and_build()
 
@@ -165,30 +178,45 @@ class DealbotApp(ctk.CTk if ctk else object):
         self._setup_tray()
 
     def _build_widgets(self):
+        header = ctk.CTkFrame(self, fg_color="transparent")
+        header.pack(fill="x", padx=12, pady=(10, 0))
+        ctk.CTkLabel(header, text="🛒 willhaben-dealbot", font=self.header_font).pack(side="left")
+        self.ampel_label = ctk.CTkLabel(header, text="Selbsttest läuft ...", anchor="e",
+                                        font=ctk.CTkFont(size=12))
+        self.ampel_label.pack(side="right")
+
         top = ctk.CTkFrame(self)
-        top.pack(fill="x", padx=10, pady=10)
-        self.start_btn = ctk.CTkButton(top, text="▶ Start", width=120, command=self.toggle_monitoring)
+        top.pack(fill="x", padx=10, pady=8)
+        self.start_btn = ctk.CTkButton(top, text="▶ Start", width=110, height=34, corner_radius=8,
+                                       font=self.base_font, command=self.toggle_monitoring)
         self.start_btn.pack(side="left", padx=5)
-        self.status_label = ctk.CTkLabel(top, text="Status: gestoppt")
+        self.status_label = ctk.CTkLabel(top, text="Status: gestoppt",
+                                         font=ctk.CTkFont(size=13, weight="bold"))
         self.status_label.pack(side="left", padx=15)
-        self.next_label = ctk.CTkLabel(top, text="")
+        self.next_label = ctk.CTkLabel(top, text="", font=ctk.CTkFont(size=12))
         self.next_label.pack(side="left", padx=15)
-        ctk.CTkButton(top, text="🪟 Toast-Test", command=lambda: self._test_channel(self.toast, "Windows-Toast")).pack(side="right", padx=5)
-        ctk.CTkButton(top, text="📣 ntfy-Test", command=lambda: self._test_channel(self.ntfy, "ntfy")).pack(side="right", padx=5)
+        for text, cmd in [("📋 Diagnose kopieren", self.copy_diagnosis),
+                          ("📣 ntfy-Test", lambda: self._test_channel(self.ntfy, "ntfy")),
+                          ("🪟 Toast-Test", lambda: self._test_channel(self.toast, "Windows-Toast"))]:
+            ctk.CTkButton(top, text=text, height=34, corner_radius=8, font=self.base_font,
+                          command=cmd).pack(side="right", padx=5)
 
         settings = ctk.CTkFrame(self)
-        settings.pack(fill="x", padx=10, pady=(0, 5))
-        ctk.CTkLabel(settings, text="Einstellungen:").pack(side="left", padx=5)
+        settings.pack(fill="x", padx=10, pady=(0, 6))
+        ctk.CTkLabel(settings, text="Einstellungen:", font=self.base_font).pack(side="left", padx=8)
         self.sound_var = ctk.BooleanVar(value=self.cfg.sound_enabled)
         ctk.CTkCheckBox(settings, text="🔊 Akustik-Alert", variable=self.sound_var,
-                        command=self._save_settings).pack(side="left", padx=10)
-        ctk.CTkLabel(settings, text="Lautstärke").pack(side="left", padx=(15, 0))
-        self.volume_slider = ctk.CTkSlider(settings, from_=0, to=100, width=120,
+                        command=self._save_settings, font=self.base_font).pack(side="left", padx=10)
+        ctk.CTkLabel(settings, text="Lautstärke", font=self.base_font).pack(side="left", padx=(15, 0))
+        self.volume_slider = ctk.CTkSlider(settings, from_=0, to=100, width=140,
                                            command=lambda v: self._save_settings())
         self.volume_slider.set(self.cfg.sound_volume)
         self.volume_slider.pack(side="left", padx=5)
+        self.volume_value = ctk.CTkLabel(settings, text=f"{self.cfg.sound_volume} %",
+                                         font=ctk.CTkFont(size=12), width=40)
+        self.volume_value.pack(side="left")
 
-        self.tabview = ctk.CTkTabview(self)
+        self.tabview = ctk.CTkTabview(self, segmented_button_fg_color="#1f6feb")
         self.tabview.pack(fill="both", expand=True, padx=10, pady=(0, 10))
         self.tab_deals = self.tabview.add("Deals")
         self.tab_profiles = self.tabview.add("Suchprofile")
@@ -197,62 +225,82 @@ class DealbotApp(ctk.CTk if ctk else object):
         self._build_profiles_tab()
         self._build_stats_tab()
 
+    def _style_tree(self, tree):
+        style = ttk.Style(self)
+        style.theme_use("clam")
+        style.configure("Treeview", background="#2b2b2b", foreground="#e0e0e0",
+                        fieldbackground="#2b2b2b", rowheight=26, font=("Segoe UI", 11))
+        style.configure("Treeview.Heading", background="#1f6feb", foreground="#ffffff",
+                        font=("Segoe UI", 11, "bold"))
+        style.map("Treeview", background=[("selected", "#1f6feb")])
+
     def _build_deals_tab(self):
+        self._style_tree(None)
         columns = ("zeit", "titel", "preis", "score")
         self.deal_tree = ttk.Treeview(self.tab_deals, columns=columns, show="headings", height=12)
-        for col, text, width in [("zeit", "Zeit", 150), ("titel", "Titel", 560),
-                                 ("preis", "Preis", 100), ("score", "Deal-Score", 110)]:
+        for col, text, width in [("zeit", "Zeit", 140), ("titel", "Titel", 560),
+                                 ("preis", "Preis", 110), ("score", "Deal-Score", 110)]:
             self.deal_tree.heading(col, text=text)
-            self.deal_tree.column(col, width=width)
-        self.deal_tree.pack(fill="both", expand=True, padx=5, pady=5)
+            self.deal_tree.column(col, width=width, anchor="w")
+        scrollbar = ttk.Scrollbar(self.tab_deals, orient="vertical", command=self.deal_tree.yview)
+        self.deal_tree.configure(yscrollcommand=scrollbar.set)
+        self.deal_tree.pack(side="left", fill="both", expand=True, padx=(5, 0), pady=5)
+        scrollbar.pack(side="right", fill="y", pady=5, padx=(0, 5))
         self.deal_tree.bind("<Double-1>", self._open_selected_ad)
         self.deal_urls = {}
-        ctk.CTkLabel(self.tab_deals, text="Log (letzte Meldungen):").pack(anchor="w", padx=5)
-        self.log_box = ctk.CTkTextbox(self.tab_deals, height=10)
+        ctk.CTkLabel(self.tab_deals, text="Log (letzte Meldungen):",
+                     font=self.base_font).pack(anchor="w", padx=6, pady=(2, 0))
+        self.log_box = ctk.CTkTextbox(self.tab_deals, height=10, font=self.mono_font)
         self.log_box.pack(fill="both", expand=True, padx=5, pady=5)
         self.log_box.configure(state="disabled")
 
     def _build_profiles_tab(self):
         left = ctk.CTkFrame(self.tab_profiles)
         left.pack(side="left", fill="y", padx=5, pady=5)
-        ctk.CTkLabel(left, text="Suchprofile").pack(pady=5)
+        ctk.CTkLabel(left, text="Suchprofile", font=ctk.CTkFont(size=14, weight="bold")).pack(pady=6)
         self.profile_list = ttk.Treeview(left, columns=("name", "keywords"), show="headings", height=18)
         self.profile_list.heading("name", text="Name")
         self.profile_list.heading("keywords", text="Suchbegriff")
         self.profile_list.column("name", width=120)
-        self.profile_list.column("keywords", width=180)
+        self.profile_list.column("keywords", width=190)
         self.profile_list.pack(fill="both", expand=True, padx=5, pady=5)
         self.profile_list.bind("<<TreeviewSelect>>", self._load_selected_profile)
-        btns = ctk.CTkFrame(left)
+        btns = ctk.CTkFrame(left, fg_color="transparent")
         btns.pack(fill="x", padx=5, pady=5)
-        ctk.CTkButton(btns, text="Neu", command=self._new_profile).pack(side="left", padx=2)
-        ctk.CTkButton(btns, text="Löschen", command=self._delete_profile).pack(side="left", padx=2)
+        ctk.CTkButton(btns, text="➕ Neu", width=90, corner_radius=8,
+                      command=self._new_profile).pack(side="left", padx=2)
+        ctk.CTkButton(btns, text="🗑 Löschen", width=90, corner_radius=8,
+                      command=self._delete_profile).pack(side="left", padx=2)
 
-        right = ctk.CTkFrame(self.tab_profiles)
+        right = ctk.CTkScrollableFrame(self.tab_profiles)
         right.pack(side="left", fill="both", expand=True, padx=5, pady=5)
         self.form = {}
         fields = [("Name", "name"), ("Suchbegriff", "keywords"), ("Kategorie-ID", "category_id"),
-                  ("Preis min", "price_min"), ("Preis max", "price_max"),
+                  ("Preis min (€)", "price_min"), ("Preis max (€)", "price_max"),
                   ("Ausschlusswörter (Komma)", "exclude_keywords"), ("Bundesland", "bundesland"),
-                  ("Deal-Schwelle %", "deal_threshold_percent")]
+                  ("Deal-Schwelle (%)", "deal_threshold_percent")]
         for label, key in fields:
-            ctk.CTkLabel(right, text=label).pack(anchor="w", padx=10, pady=(6, 0))
-            entry = ctk.CTkEntry(right, width=420)
+            ctk.CTkLabel(right, text=label, font=self.base_font).pack(anchor="w", padx=10, pady=(8, 0))
+            entry = ctk.CTkEntry(right, width=440, height=30, corner_radius=6)
             entry.pack(padx=10)
             self.form[key] = entry
-        ctk.CTkButton(right, text="💾 In config.ini speichern", command=self._save_profiles).pack(pady=12)
+        ctk.CTkButton(right, text="💾 In config.ini speichern", height=36, corner_radius=8,
+                      font=self.base_font, command=self._save_profiles).pack(pady=14)
         self._reload_profile_list()
 
     def _build_stats_tab(self):
         top = ctk.CTkFrame(self.tab_stats)
         top.pack(fill="x", padx=5, pady=5)
-        self.stats_profile_var = ctk.StringVar(value=self.cfg.profiles[0].name if self.cfg.profiles else "")
-        ctk.CTkOptionMenu(top, values=[p.name for p in self.cfg.profiles],
-                          variable=self.stats_profile_var, command=lambda _: self._draw_chart()).pack(side="left", padx=5)
-        ctk.CTkButton(top, text="Aktualisieren", command=self._refresh_stats).pack(side="left", padx=5)
-        self.counter_label = ctk.CTkLabel(top, text="")
+        names = [p.name for p in self.cfg.profiles]
+        self.stats_profile_var = ctk.StringVar(value=names[0] if names else "")
+        ctk.CTkOptionMenu(top, values=names or ["-"], variable=self.stats_profile_var,
+                          command=lambda _: self._draw_chart()).pack(side="left", padx=5)
+        ctk.CTkButton(top, text="↻ Aktualisieren", corner_radius=8,
+                      command=self._refresh_stats).pack(side="left", padx=5)
+        self.counter_label = ctk.CTkLabel(top, text="", font=self.base_font)
         self.counter_label.pack(side="left", padx=20)
-        self.chart_canvas = ctk.CTkCanvas(self.tab_stats, bg="#2b2b2b", highlightthickness=0)
+        self.chart_canvas = ctk.CTkCanvas(self.tab_stats, bg="#212121", highlightthickness=1,
+                                         highlightbackground="#3a3a3a")
         self.chart_canvas.pack(fill="both", expand=True, padx=5, pady=5)
         self.after(300, self._refresh_stats)
 
@@ -281,6 +329,7 @@ class DealbotApp(ctk.CTk if ctk else object):
     def _save_settings(self, _value=None):
         self.cfg.sound_enabled = bool(self.sound_var.get())
         self.cfg.sound_volume = int(self.volume_slider.get())
+        self.volume_value.configure(text=f"{self.cfg.sound_volume} %")
         self.acoustic.enabled = self.cfg.sound_enabled
         self.acoustic.volume = self.cfg.sound_volume
         self.toast.sound = self.cfg.sound_enabled
@@ -288,6 +337,63 @@ class DealbotApp(ctk.CTk if ctk else object):
             save_config(self.cfg, self.config_path)
         except Exception as exc:
             self._log(f"Einstellungen konnten nicht gespeichert werden: {exc}")
+
+    def copy_diagnosis(self):
+        self.log_box.configure(state="normal")
+        lines = self.log_box.get("1.0", "end").splitlines()
+        self.log_box.configure(state="disabled")
+        text = "\n".join(lines[-100:])
+        self.clipboard_clear()
+        self.clipboard_append(text)
+        self._log("Diagnose (letzte 100 Log-Zeilen) in Zwischenablage kopiert.")
+
+    def _run_selftest(self):
+        def work():
+            def api_check():
+                if self.cfg.profiles:
+                    from .api import SEARCH_URL, build_search_params, http_get_json
+                    params = build_search_params(self.cfg.profiles[0])
+                    params["rowsPerPage"] = 1
+                    http_get_json(SEARCH_URL, params=params, timeout=15)
+            results = run_selftest(self.cfg, api_check=api_check)
+            self.out_queue.put(("ampel", ampel(results)))
+        threading.Thread(target=work, daemon=True).start()
+
+    def _setup_tray(self):
+        try:
+            import pystray
+            from PIL import Image
+            image = Image.open(str(ICON_PATH)) if ICON_PATH.is_file() else Image.new("RGB", (32, 32), (31, 111, 235))
+            menu = pystray.Menu(
+                pystray.MenuItem("Öffnen", lambda: self.after(0, self._show_from_tray)),
+                pystray.MenuItem("Monitoring Start/Stopp", lambda: self.after(0, self.toggle_monitoring)),
+                pystray.MenuItem("Beenden", lambda: self.after(0, self._quit_from_tray)),
+            )
+            self.tray_icon = pystray.Icon("willhaben-dealbot", image, "willhaben-dealbot", menu)
+        except ImportError:
+            self.tray_icon = None
+
+    def _show_from_tray(self):
+        self.deiconify()
+        self.lift()
+
+    def _quit_from_tray(self):
+        if self.thread and self.thread.is_alive():
+            self.thread.stop()
+            self.thread.join(timeout=5)
+        if self.tray_icon is not None:
+            self.tray_icon.stop()
+        self.destroy()
+
+    def on_close(self):
+        if self.tray_icon is not None:
+            self.withdraw()
+            if not self._tray_running:
+                self._tray_running = True
+                threading.Thread(target=self.tray_icon.run, daemon=True).start()
+            self._log("Fenster minimiert (Systray). Toasts laufen weiter.")
+            return
+        self._quit_from_tray()
 
     def _open_selected_ad(self, _event):
         selection = self.deal_tree.selection()
@@ -424,7 +530,7 @@ class DealbotApp(ctk.CTk if ctk else object):
         canvas = self.chart_canvas
         canvas.delete("all")
         profile = self.stats_profile_var.get()
-        if not profile:
+        if not profile or profile == "-":
             return
         history = db_module.get_price_stat_history(self.conn, profile)
         width = max(canvas.winfo_width(), 400)
@@ -432,35 +538,33 @@ class DealbotApp(ctk.CTk if ctk else object):
         if len(history) < 2:
             canvas.create_text(width // 2, height // 2,
                                text="Noch nicht genug Daten für ein Diagramm.",
-                               fill="#aaaaaa")
+                               fill="#aaaaaa", font=("Segoe UI", 13))
             return
         values = [row["median"] for row in history]
         vmin, vmax = min(values), max(values)
         if vmax == vmin:
             vmax = vmin + 1
-        pad = 40
+        pad = 50
+        for frac in (0.25, 0.5, 0.75):
+            y = height - pad - frac * (height - 2 * pad)
+            canvas.create_line(pad, y, width - pad, y, fill="#3a3a3a", dash=(2, 4))
+            canvas.create_text(pad - 8, y, anchor="e",
+                               text=f"{vmin + frac * (vmax - vmin):.0f} €", fill="#888888",
+                               font=("Segoe UI", 10))
         points = []
         for i, value in enumerate(values):
             x = pad + i * (width - 2 * pad) / (len(values) - 1)
             y = height - pad - (value - vmin) / (vmax - vmin) * (height - 2 * pad)
             points.append((x, y))
         for i in range(len(points) - 1):
-            canvas.create_line(points[i], points[i + 1], fill="#1f6feb", width=2)
-        canvas.create_text(pad, 15, anchor="w", text=f"Median-Preis {profile}: {vmax:.2f} €",
-                           fill="#aaaaaa")
-        canvas.create_text(width - pad, height - 10, anchor="e",
+            canvas.create_line(points[i], points[i + 1], fill="#1f6feb", width=3)
+        for x, y in points:
+            canvas.create_oval(x - 3, y - 3, x + 3, y + 3, fill="#1f6feb", outline="")
+        canvas.create_text(pad, 18, anchor="w", text=f"Median-Preisverlauf: {profile}",
+                           fill="#e0e0e0", font=("Segoe UI", 13, "bold"))
+        canvas.create_text(width - pad, height - 12, anchor="e",
                            text=f"aktuell: {values[-1]:.2f} € ({len(values)} Messungen)",
-                           fill="#aaaaaa")
-
-    def on_close(self):
-        if self.tray_icon is not None:
-            self.withdraw()
-            if not self._tray_running:
-                self._tray_running = True
-                threading.Thread(target=self.tray_icon.run, daemon=True).start()
-            self._log("Fenster minimiert (Systray). Toasts laufen weiter.")
-            return
-        self._quit_from_tray()
+                           fill="#aaaaaa", font=("Segoe UI", 11))
 
 
 def main():
