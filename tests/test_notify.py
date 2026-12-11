@@ -38,6 +38,15 @@ def test_build_message_price_drop(make_ad):
     assert "vor 200 Minuten" in text
 
 
+def test_build_message_includes_deal_score_and_median(make_ad):
+    hit = Hit(kind="new", ad=make_ad("1", price=400.0, minutes_ago=10),
+              profile="iphone", deal_score=60.0, median=1000.0)
+    text = build_message(hit)
+    assert "Deal-Score" in text
+    assert "60 %" in text
+    assert "1.000,00 €" in text or "1000,00 €" in text
+
+
 def test_build_message_escapes_html(make_ad):
     hit = Hit(kind="new", ad=make_ad("1", title="A <b> & Co"), profile="p")
     text = build_message(hit)

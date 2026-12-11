@@ -7,6 +7,9 @@
 ;   min_interval_seconds  Mindestabstand zwischen zwei Suchen desselben Profils
 ;                         in Sekunden (Standard 180 = max. 1 Abfrage alle 3 Minuten)
 ;   db_path               Pfad zur SQLite-Datenbank (relativ zum Programmordner)
+;   default_exclude_keywords  kommagetrennte Wörter, die eine Anzeige IMMER ausschließen
+;                         (Titel oder Beschreibung; Default: defekt, ersatzteil, tausch, bastler)
+;                         Wirkt zusätzlich zu den pro Profil gepflegten exclude_keywords.
 ;
 ; Jedes Suchprofil steht in einem eigenen Abschnitt [search:NAME]:
 ;   keywords          Suchbegriff (Pflicht)
@@ -16,20 +19,26 @@
 ;   exclude_keywords  kommagetrennte Wörter, die eine Anzeige ausschließen
 ;   bundesland        Bundesland, z. B. wien, niederoesterreich, steiermark
 ;                     (leer = ganz Österreich)
+;   deal_threshold_percent  Alarm-Schwelle für den Deal-Score in Prozent
+;                     (Default 35): Eine NEUE Anzeige wird nur gemeldet, wenn ihr
+;                     Preis mindestens so viel Prozent unter dem gleitenden Median
+;                     des Profils liegt. Preissenkungen werden immer gemeldet.
 
 [DEFAULT]
 telegram_bot_token =
 telegram_chat_id =
 min_interval_seconds = 180
 db_path = dealbot.db
+default_exclude_keywords = defekt, ersatzteil, tausch, bastler, gesperrt
 
 [search:iphone]
 keywords = iphone 14
 category_id =
 price_min =
 price_max = 800
-exclude_keywords = defekt, gesperrt, tauschen, reparatur
+exclude_keywords = reparatur
 bundesland = wien
+deal_threshold_percent = 35
 
 [search:fahrrad]
 keywords = mountainbike

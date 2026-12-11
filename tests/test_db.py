@@ -42,3 +42,26 @@ def test_list_ads(conn, make_ad, now):
     db_module.insert_ad(conn, make_ad(ad_id="2"), "b", now)
     assert len(db_module.list_ads(conn)) == 2
     assert len(db_module.list_ads(conn, profile="a")) == 1
+
+
+def test_price_stats_upsert(conn, now):
+    assert db_module.get_price_stat(conn, "p") is None
+    db_module.upsert_price_stat(conn, "p", 500.0, 3, now)
+    db_module.upsert_price_stat(conn, "p", 450.0, 5, now)
+    stat = db_module.get_price_stat(conn, "p")
+    assert stat["median"] == 450.0
+    assert stat["sample_size"] == 5
+
+
+def test_profile_prices(conn, make_ad, now):
+    db_module.insert_ad(conn, make_ad(ad_id="1", price=100.0), "p", now)
+    db_module.insert_ad(conn, make_ad(ad_id="2", price=None), "p", now)
+    db_module.insert_ad(conn, make_ad(ad_id="3", price=300.0), "andere", now)
+    assert db_module.profile_prices(conn, "p") == [100.0]
+
+
+def test_last_alert_column_and_update(conn, make_ad, now):
+    db_module.insert_ad(conn, make_ad(ad_id="1"), "p", now)
+    assert db_module.get_ad(conn, "1")["last_alert"] is None
+    db_module.set_last_alert(conn, "1", now)
+    assert db_module.get_ad(conn, "1")["last_alert"] == now.isoformat()
