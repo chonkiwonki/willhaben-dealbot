@@ -31,8 +31,7 @@ jobs:
           restore-keys: |
             dealbot-db-
 
-      - name: Dealbot ausführen (ein Durchlauf)
+      - name: Dealbot ausführen (ein Durchlauf, nur ntfy-Kanal)
         env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
         run: python dealbot.py run --once

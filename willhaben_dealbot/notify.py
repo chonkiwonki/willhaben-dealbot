@@ -1,12 +1,19 @@
 from __future__ import annotations
 
-import html
 import json
+import math
+import struct
+import tempfile
 import urllib.error
 import urllib.request
+import webbrowser
+import zlib
 from datetime import datetime, timezone
+from pathlib import Path
 
-TELEGRAM_API_URL = "https://api.telegram.org/bot{token}/sendMessage"
+NTFY_BASE_URL = "https://ntfy.sh"
+PROGRAM_DIR = Path(__file__).resolve().parent.parent
+ICON_PATH = PROGRAM_DIR / "icon.ico"
 
 
 def format_price(price: float | None) -> str:
@@ -25,65 +32,180 @@ def minutes_since(created: datetime | None, now: datetime | None = None) -> int 
     return max(0, int(delta // 60))
 
 
-def build_message(hit) -> str:
+def deal_title(hit) -> str:
+    price = f"{hit.ad.price:.0f}" if hit.ad.price is not None else "kA"
+    score = f"{hit.deal_score:.0f}" if hit.deal_score is not None else "0"
+    return f"Deal: {hit.ad.title} {price} EUR (-{score}%)"
+
+
+def deal_body(hit) -> str:
     ad = hit.ad
     minutes = minutes_since(ad.created)
     age = f"vor {minutes} Minuten" if minutes is not None else "Einstellzeitpunkt unbekannt"
-    safe_title = html.escape(ad.title)
-    if hit.kind == "price_drop":
-        lines = [
-            "📉 <b>Preissenkung</b>",
-            f"<b>{safe_title}</b>",
-            f"💶 Neuer Preis: <b>{format_price(ad.price)}</b> (vorher: {format_price(hit.old_price)})",
-            f"🔗 {html.escape(ad.url)}",
-            f"⏱️ eingestellt {age}",
-        ]
-    else:
-        lines = [
-            "🆕 <b>Neue Anzeige</b>",
-            f"<b>{safe_title}</b>",
-            f"💰 Preis: <b>{format_price(ad.price)}</b>",
-            f"🔗 {html.escape(ad.url)}",
-            f"⏱️ eingestellt {age}",
-        ]
-    if hit.deal_score is not None and hit.median is not None:
-        lines.append(f"🎯 Deal-Score: <b>{hit.deal_score:.0f} %</b> unter Median "
-                     f"(Median: {format_price(hit.median)})")
-    return "\n".join(lines)
+    score = f"-{hit.deal_score:.0f} % unter Median" if hit.deal_score is not None else "-"
+    old = f" (vorher: {format_price(hit.old_price)})" if hit.kind == "price_drop" else ""
+    kind = "Preissenkung" if hit.kind == "price_drop" else "Neue Anzeige"
+    return (f"{kind}: {ad.title}\n"
+            f"Preis: {format_price(ad.price)}{old}\n"
+            f"Deal-Score: {score}\n"
+            f"Eingestellt {age}\n"
+            f"{ad.url}")
 
 
-def _post_json(url: str, payload: dict, timeout: int = 30) -> dict:
-    body = json.dumps(payload).encode("utf-8")
-    request = urllib.request.Request(
-        url,
-        data=body,
-        headers={"Content-Type": "application/json"},
-    )
+def _post(url: str, body: str, headers: dict, timeout: int = 30) -> bool:
+    request = urllib.request.Request(url, data=body.encode("utf-8"), headers=headers, method="POST")
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
-            return json.loads(response.read().decode("utf-8"))
+            return 200 <= response.status < 300
     except urllib.error.URLError as exc:
-        raise RuntimeError(f"Telegram-Versand fehlgeschlagen: {exc}") from exc
+        raise RuntimeError(f"HTTP-POST fehlgeschlagen ({url}): {exc}") from exc
 
 
-class TelegramNotifier:
-    def __init__(self, token: str, chat_id: str, post_json=None):
-        if not token or not chat_id:
-            raise ValueError("Telegram-Bot-Token und Chat-ID fehlen in der config.ini")
-        self.token = token
-        self.chat_id = chat_id
-        self._post_json = post_json or _post_json
+class NtfyNotifier:
+    """Benachrichtigung über ntfy.sh (HTTP POST an https://ntfy.sh/{topic})."""
 
-    def send_message(self, text: str) -> bool:
-        url = TELEGRAM_API_URL.format(token=self.token)
-        payload = {
-            "chat_id": self.chat_id,
-            "text": text,
-            "parse_mode": "HTML",
-            "disable_web_page_preview": False,
-        }
-        result = self._post_json(url, payload)
-        return bool(result.get("ok"))
+    def __init__(self, topic: str, post=None):
+        topic = (topic or "").strip()
+        if not topic:
+            raise ValueError("ntfy-Topic fehlt (ntfy_topic in config.ini bzw. NTFY_TOPIC)")
+        self.topic = topic
+        self._post = post or _post
 
     def notify(self, hit) -> bool:
-        return self.send_message(build_message(hit))
+        url = f"{NTFY_BASE_URL}/{self.topic}"
+        headers = {
+            "Title": deal_title(hit),
+            "Tags": "moneybag",
+            "Priority": "high",
+            "Click": hit.ad.url,
+        }
+        return self._post(url, deal_body(hit), headers)
+
+    def send_message(self, text: str, title: str = "willhaben-dealbot") -> bool:
+        return self._post(f"{NTFY_BASE_URL}/{self.topic}", text, {"Title": title})
+
+
+class WindowsToastNotifier:
+    """Native Windows-Toast via winotify; Klick öffnet die Anzeige im Browser."""
+
+    def __init__(self, sound: bool = True):
+        self.sound = sound
+        self._winotify = None
+        if self._is_windows():
+            from winotify import Notification, audio
+            self._Notification = Notification
+            self._audio = audio
+
+    @staticmethod
+    def _is_windows() -> bool:
+        import sys
+        return sys.platform.startswith("win")
+
+    def notify(self, hit) -> bool:
+        if not self._is_windows():
+            return False
+        toast = self._Notification(
+            app_id="willhaben-dealbot",
+            notification=deal_title(hit),
+            on_click=lambda: webbrowser.open(hit.ad.url),
+            duration="long",
+        )
+        icon = str(ICON_PATH) if ICON_PATH.is_file() else None
+        if icon:
+            toast.set_icon(icon)
+        if self.sound:
+            try:
+                toast.set_audio(self._audio.DefaultNotificationSound, loop=False)
+            except Exception:
+                pass
+        toast.show()
+        return True
+
+    def send_message(self, text: str) -> bool:
+        if not self._is_windows():
+            return False
+        toast = self._Notification(app_id="willhaben-dealbot", notification=text, duration="short")
+        toast.show()
+        return True
+
+
+class MultiNotifier:
+    def __init__(self, notifiers: list):
+        self.notifiers = [n for n in notifiers if n is not None]
+
+    def notify(self, hit) -> bool:
+        results = []
+        for notifier in self.notifiers:
+            try:
+                results.append(bool(notifier.notify(hit)))
+            except Exception:
+                results.append(False)
+        return any(results)
+
+    def send_message(self, text: str) -> bool:
+        results = []
+        for notifier in self.notifiers:
+            if hasattr(notifier, "send_message"):
+                try:
+                    results.append(bool(notifier.send_message(text)))
+                except Exception:
+                    results.append(False)
+        return any(results)
+
+
+def _beep_wav_bytes(volume_percent: int, frequency: float = 880.0, duration: float = 0.25) -> bytes:
+    rate = 22050
+    n = int(rate * duration)
+    amplitude = max(0.0, min(1.0, volume_percent / 100.0)) * 0.6
+    frames = bytearray()
+    for i in range(n):
+        sample = amplitude * math.sin(2 * math.pi * frequency * i / rate)
+        frames += struct.pack("<h", int(sample * 32767))
+    header = struct.pack(
+        "<4sI4s4sIHHIIHH4sI",
+        b"RIFF", 36 + len(frames), b"WAVE", b"fmt ", 16, 1, 1, rate, rate * 2, 2, 16, b"data", len(frames),
+    )
+    return header + bytes(frames)
+
+
+class AcousticAlert:
+    """Kurzer Signalton bei neuen Deals (auf Windows via winsound, sonst Terminal-Bell)."""
+
+    def __init__(self, enabled: bool = True, volume: int = 80):
+        self.enabled = enabled
+        self.volume = max(0, min(100, int(volume)))
+
+    def play(self) -> None:
+        if not self.enabled:
+            return
+        import sys
+        if sys.platform.startswith("win"):
+            import winsound
+            with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
+                tmp.write(_beep_wav_bytes(self.volume))
+                path = tmp.name
+            winsound.PlaySound(path, winsound.SND_FILENAME | winsound.SND_ASYNC)
+        else:
+            print("\a", end="", flush=True)
+
+
+def flash_window(hwnd) -> None:
+    """Lässt das Fenster kurz aufblinken (Windows: FlashWindowEx, sonst no-op)."""
+    import sys
+    if not sys.platform.startswith("win") or not hwnd:
+        return
+    try:
+        import ctypes
+        import ctypes.wintypes
+        user32 = ctypes.windll.user32
+        FLASHW_ALL = 0x3
+        FLASHW_TIMERNOFG = 0xC
+        flash = ctypes.wintypes.FLASHWINFO()
+        flash.cbSize = ctypes.sizeof(flash)
+        flash.hwnd = ctypes.wintypes.HWND(hwnd)
+        flash.dwFlags = FLASHW_ALL | FLASHW_TIMERNOFG
+        flash.uCount = 5
+        flash.dwTimeout = 150
+        user32.FlashWindowEx(ctypes.byref(flash))
+    except Exception:
+        pass

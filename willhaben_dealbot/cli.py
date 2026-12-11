@@ -11,7 +11,7 @@ from . import db as db_module
 from .api import search_ads
 from .config import load_config
 from .monitor import run_once
-from .notify import TelegramNotifier, format_price
+from .notify import MultiNotifier, NtfyNotifier, WindowsToastNotifier, format_price
 
 log = logging.getLogger("willhaben_dealbot")
 
@@ -40,16 +40,20 @@ def build_parser() -> argparse.ArgumentParser:
     run = sub.add_parser("run", help="Überwachung starten")
     run.add_argument("--once", action="store_true", help="Nur einen einzigen Prüfdurchlauf ausführen")
 
-    sub.add_parser("test-telegram", help="Testnachricht an Telegram senden")
+    sub.add_parser("test-notify", help="Testnachricht über alle aktiven Kanäle senden")
     sub.add_parser("list", help="Gespeicherte Anzeigen anzeigen")
     return parser
 
 
-def _make_notifier(cfg) -> TelegramNotifier | None:
-    if not cfg.telegram_token or not cfg.telegram_chat_id:
-        log.warning("Kein Telegram-Token/Chat-ID konfiguriert - Treffer werden nur protokolliert.")
+def _make_notifier(cfg) -> MultiNotifier | None:
+    notifiers = []
+    if cfg.ntfy_topic:
+        notifiers.append(NtfyNotifier(cfg.ntfy_topic))
+    notifiers.append(WindowsToastNotifier(sound=cfg.sound_enabled))
+    if not notifiers:
+        log.warning("Kein Benachrichtigungskanal konfiguriert (ntfy_topic fehlt) - Treffer werden nur protokolliert.")
         return None
-    return TelegramNotifier(cfg.telegram_token, cfg.telegram_chat_id)
+    return MultiNotifier(notifiers)
 
 
 def cmd_run(cfg, args) -> int:
@@ -79,12 +83,12 @@ def cmd_run(cfg, args) -> int:
         time.sleep(cfg.min_interval_seconds + jitter)
 
 
-def cmd_test_telegram(cfg, args) -> int:
+def cmd_test_notify(cfg, args) -> int:
     notifier = _make_notifier(cfg)
     if notifier is None:
-        log.error("Telegram ist nicht konfiguriert (telegram_bot_token / telegram_chat_id in config.ini).")
+        log.error("Kein Kanal konfiguriert (ntfy_topic in config.ini bzw. NTFY_TOPIC).")
         return 2
-    ok = notifier.send_message("✅ willhaben-dealbot: Telegram-Verbindung funktioniert!")
+    ok = notifier.send_message("✅ willhaben-dealbot: Benachrichtigungs-Test OK!")
     log.info("Testnachricht gesendet: %s", "OK" if ok else "FEHLER")
     return 0 if ok else 1
 
@@ -114,8 +118,8 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     if args.command == "run":
         return cmd_run(cfg, args)
-    if args.command == "test-telegram":
-        return cmd_test_telegram(cfg, args)
+    if args.command == "test-notify":
+        return cmd_test_notify(cfg, args)
     if args.command == "list":
         return cmd_list(cfg, args)
     return 2

@@ -32,8 +32,7 @@ def profile():
 @pytest.fixture
 def cfg():
     return Config(
-        telegram_token="123:ABC",
-        telegram_chat_id="42",
+        ntfy_topic="willhaben-test-topic",
         min_interval_seconds=180,
         db_path=":memory:",
         profiles=[SearchProfile(name="iphone", keywords="iphone 14")],

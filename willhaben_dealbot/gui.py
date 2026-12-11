@@ -11,7 +11,7 @@ from . import db as db_module
 from .api import search_ads
 from .config import Config, SearchProfile, load_config, save_config
 from .monitor import run_once
-from .notify import TelegramNotifier
+from .notify import AcousticAlert, MultiNotifier, NtfyNotifier, WindowsToastNotifier, flash_window
 
 try:
     import customtkinter as ctk
@@ -26,33 +26,33 @@ DEFAULT_CONFIG = PROGRAM_DIR / "config.ini"
 
 
 class QueueNotifier:
-    def __init__(self, out_queue: queue.Queue, telegram: TelegramNotifier | None):
+    def __init__(self, out_queue: queue.Queue, notifier: MultiNotifier | None):
         self.out_queue = out_queue
-        self.telegram = telegram
+        self.notifier = notifier
 
     def notify(self, hit) -> bool:
         self.out_queue.put(("hit", hit))
-        if self.telegram is not None:
+        if self.notifier is not None:
             try:
-                return self.telegram.notify(hit)
+                return self.notifier.notify(hit)
             except Exception as exc:
-                self.out_queue.put(("log", f"Telegram-Fehler: {exc}"))
+                self.out_queue.put(("log", f"Benachrichtigungs-Fehler: {exc}"))
         return False
 
 
 class MonitorThread(threading.Thread):
     def __init__(self, cfg: Config, db_path: str, out_queue: queue.Queue,
-                 telegram: TelegramNotifier | None):
+                 notifier: MultiNotifier | None):
         super().__init__(daemon=True)
         self.cfg = cfg
         self.db_path = db_path
         self.out_queue = out_queue
-        self.telegram = telegram
+        self.notifier = notifier
         self.stop_event = threading.Event()
 
     def run(self):
         conn = db_module.connect(self.db_path)
-        notifier = QueueNotifier(self.out_queue, self.telegram)
+        notifier = QueueNotifier(self.out_queue, self.notifier)
         self.out_queue.put(("status", "läuft"))
         while not self.stop_event.is_set():
             try:
@@ -86,7 +86,7 @@ class SetupDialog(ctk.CTkToplevel if ctk else object):
         ctk.CTkLabel(self, text="Willkommen! Bitte einmalig ausfüllen:",
                      font=ctk.CTkFont(size=15, weight="bold")).pack(pady=(15, 10))
         self.entries = {}
-        for label, key in [("Telegram-Bot-Token", "token"), ("Telegram-Chat-ID", "chat"),
+        for label, key in [("ntfy.sh Topic (z. B. willhaben-dana-x7k2p)", "topic"),
                            ("Suchbegriff (z. B. iPhone 14)", "keywords"),
                            ("Preis von (EUR, leer = egal)", "pmin"),
                            ("Preis bis (EUR, leer = egal)", "pmax")]:
@@ -100,8 +100,7 @@ class SetupDialog(ctk.CTkToplevel if ctk else object):
         def val(key):
             return self.entries[key].get().strip()
         cfg = Config(
-            telegram_token=val("token"),
-            telegram_chat_id=val("chat"),
+            ntfy_topic=val("topic"),
             profiles=[SearchProfile(
                 name="profil1", keywords=val("keywords") or "willhaben",
                 price_min=float(val("pmin").replace(",", ".")) if val("pmin") else None,
@@ -142,12 +141,18 @@ class DealbotApp(ctk.CTk if ctk else object):
         self.cfg = cfg or load_config(self.config_path)
         db_path = str(PROGRAM_DIR / self.cfg.db_path)
         self.conn = db_module.connect(db_path)
-        self.telegram = None
-        if self.cfg.telegram_token and self.cfg.telegram_chat_id:
+        notifiers = []
+        self.ntfy = None
+        if self.cfg.ntfy_topic:
             try:
-                self.telegram = TelegramNotifier(self.cfg.telegram_token, self.cfg.telegram_chat_id)
+                self.ntfy = NtfyNotifier(self.cfg.ntfy_topic)
+                notifiers.append(self.ntfy)
             except ValueError:
-                self.telegram = None
+                self.ntfy = None
+        self.toast = WindowsToastNotifier(sound=self.cfg.sound_enabled)
+        notifiers.append(self.toast)
+        self.notifier = MultiNotifier(notifiers)
+        self.acoustic = AcousticAlert(enabled=self.cfg.sound_enabled, volume=self.cfg.sound_volume)
         self._build_widgets()
         self._poll_queue()
         self._tick_countdown()
@@ -161,7 +166,20 @@ class DealbotApp(ctk.CTk if ctk else object):
         self.status_label.pack(side="left", padx=15)
         self.next_label = ctk.CTkLabel(top, text="")
         self.next_label.pack(side="left", padx=15)
-        ctk.CTkButton(top, text="📨 Testnachricht senden", command=self.send_test_message).pack(side="right", padx=5)
+        ctk.CTkButton(top, text="🪟 Toast-Test", command=lambda: self._test_channel(self.toast, "Windows-Toast")).pack(side="right", padx=5)
+        ctk.CTkButton(top, text="📣 ntfy-Test", command=lambda: self._test_channel(self.ntfy, "ntfy")).pack(side="right", padx=5)
+
+        settings = ctk.CTkFrame(self)
+        settings.pack(fill="x", padx=10, pady=(0, 5))
+        ctk.CTkLabel(settings, text="Einstellungen:").pack(side="left", padx=5)
+        self.sound_var = ctk.BooleanVar(value=self.cfg.sound_enabled)
+        ctk.CTkCheckBox(settings, text="🔊 Akustik-Alert", variable=self.sound_var,
+                        command=self._save_settings).pack(side="left", padx=10)
+        ctk.CTkLabel(settings, text="Lautstärke").pack(side="left", padx=(15, 0))
+        self.volume_slider = ctk.CTkSlider(settings, from_=0, to=100, width=120,
+                                           command=lambda v: self._save_settings())
+        self.volume_slider.set(self.cfg.sound_volume)
+        self.volume_slider.pack(side="left", padx=5)
 
         self.tabview = ctk.CTkTabview(self)
         self.tabview.pack(fill="both", expand=True, padx=10, pady=(0, 10))
@@ -238,20 +256,31 @@ class DealbotApp(ctk.CTk if ctk else object):
             self._log("Monitoring wird beendet ...")
             return
         self.thread = MonitorThread(self.cfg, str(PROGRAM_DIR / self.cfg.db_path),
-                                    self.out_queue, self.telegram)
+                                    self.out_queue, self.notifier)
         self.thread.start()
         self.start_btn.configure(text="⏹ Stop")
         self._log("Monitoring gestartet.")
 
-    def send_test_message(self):
-        if self.telegram is None:
-            self._log("Kein Telegram konfiguriert (Token/Chat-ID fehlen).")
+    def _test_channel(self, channel, name):
+        if channel is None:
+            self._log(f"{name} ist nicht konfiguriert (ntfy_topic fehlt).")
             return
         try:
-            ok = self.telegram.send_message("✅ willhaben-dealbot GUI: Testnachricht OK!")
-            self._log("Testnachricht gesendet." if ok else "Testnachricht fehlgeschlagen.")
+            ok = channel.send_message("✅ willhaben-dealbot GUI: Test OK!")
+            self._log(f"{name}-Test: {'OK' if ok else 'FEHLGESCHLAGEN'}.")
         except Exception as exc:
-            self._log(f"Telegram-Fehler: {exc}")
+            self._log(f"{name}-Fehler: {exc}")
+
+    def _save_settings(self, _value=None):
+        self.cfg.sound_enabled = bool(self.sound_var.get())
+        self.cfg.sound_volume = int(self.volume_slider.get())
+        self.acoustic.enabled = self.cfg.sound_enabled
+        self.acoustic.volume = self.cfg.sound_volume
+        self.toast.sound = self.cfg.sound_enabled
+        try:
+            save_config(self.cfg, self.config_path)
+        except Exception as exc:
+            self._log(f"Einstellungen konnten nicht gespeichert werden: {exc}")
 
     def _open_selected_ad(self, _event):
         selection = self.deal_tree.selection()
@@ -300,6 +329,11 @@ class DealbotApp(ctk.CTk if ctk else object):
         iid = self.deal_tree.insert("", "end", values=(zeit, hit.ad.title, preis, score))
         self.deal_urls[iid] = hit.ad.url
         self._log(f"Deal ({hit.kind}): {hit.ad.title} | {preis} | Score {score}")
+        try:
+            self.acoustic.play()
+            flash_window(self.winfo_id())
+        except Exception:
+            pass
 
     def _reload_profile_list(self):
         self.profile_list.delete(*self.profile_list.get_children())

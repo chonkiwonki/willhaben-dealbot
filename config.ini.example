@@ -2,8 +2,11 @@
 ; Datei nach "config.ini" kopieren und ausfüllen.
 ;
 ; [DEFAULT] gilt global für alle Suchprofile:
-;   telegram_bot_token    Token deines Telegram-Bots (von @BotFather)
-;   telegram_chat_id      Deine Telegram-Chat-ID (z. B. über @userinfobot)
+;   ntfy_topic            ntfy.sh Topic für Push-Benachrichtigungen
+;                         (z. B. willhaben-dana-x7k2p; leer = Kanal aus)
+;                         Im GitHub-Cron wird stattdessen das Secret NTFY_TOPIC genutzt.
+;   sound_enabled         Akustik-Alert bei Deals: ja/nein (Standard ja)
+;   sound_volume          Lautstärke des Akustik-Alerts in % (0-100, Standard 80)
 ;   min_interval_seconds  Mindestabstand zwischen zwei Suchen desselben Profils
 ;                         in Sekunden (Standard 180 = max. 1 Abfrage alle 3 Minuten)
 ;   db_path               Pfad zur SQLite-Datenbank (relativ zum Programmordner)
@@ -25,8 +28,9 @@
 ;                     des Profils liegt. Preissenkungen werden immer gemeldet.
 
 [DEFAULT]
-telegram_bot_token =
-telegram_chat_id =
+ntfy_topic =
+sound_enabled = ja
+sound_volume = 80
 min_interval_seconds = 180
 db_path = dealbot.db
 default_exclude_keywords = defekt, ersatzteil, tausch, bastler, gesperrt
