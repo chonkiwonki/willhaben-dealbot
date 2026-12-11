@@ -1,6 +1,8 @@
 # Laufzeit (CLI): nur Python-Standardbibliothek.
 # GUI (dealbot_gui.py / WillhabenDealbot.exe):
 customtkinter>=5.2
+# Zeitzone Europe/Vienna (zoneinfo braucht tzdata; PyInstaller bündelt es via --collect-all tzdata):
+tzdata>=2024.1
 # Windows-spezifisch (Toast, Systray) - nur auf Windows nötig:
 winotify>=1.1 ; sys_platform == "win32"
 pystray>=0.19 ; sys_platform == "win32"

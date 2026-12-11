@@ -26,8 +26,8 @@ jobs:
       - name: PyInstaller installieren
         run: pip install pyinstaller
 
-      - name: GUI-exe bauen (kein Konsolenfenster)
-        run: pyinstaller --onefile --windowed --name WillhabenDealbot --icon icon.ico dealbot_gui.py
+      - name: GUI-exe bauen (kein Konsolenfenster, inkl. tzdata für Europe/Vienna)
+        run: pyinstaller --onefile --windowed --name WillhabenDealbot --icon icon.ico --collect-all tzdata dealbot_gui.py
 
       - name: exe als GitHub-Release anhängen
         uses: softprops/action-gh-release@v2

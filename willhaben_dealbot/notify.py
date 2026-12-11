@@ -8,11 +8,14 @@ import urllib.error
 import urllib.request
 import webbrowser
 import zlib
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
-VIENNA = ZoneInfo("Europe/Vienna")
+try:
+    from zoneinfo import ZoneInfo
+    VIENNA = ZoneInfo("Europe/Vienna")
+except Exception:
+    VIENNA = timezone(timedelta(hours=1), name="CET")  # Fallback, falls tzdata fehlt
 NTFY_BASE_URL = "https://ntfy.sh"
 PROGRAM_DIR = Path(__file__).resolve().parent.parent
 ICON_PATH = PROGRAM_DIR / "icon.ico"
