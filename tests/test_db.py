@@ -44,13 +44,29 @@ def test_list_ads(conn, make_ad, now):
     assert len(db_module.list_ads(conn, profile="a")) == 1
 
 
-def test_price_stats_upsert(conn, now):
+def test_price_stats_history(conn, now):
+    from datetime import timedelta
     assert db_module.get_price_stat(conn, "p") is None
-    db_module.upsert_price_stat(conn, "p", 500.0, 3, now)
-    db_module.upsert_price_stat(conn, "p", 450.0, 5, now)
+    db_module.insert_price_stat(conn, "p", 500.0, 3, now)
+    db_module.insert_price_stat(conn, "p", 450.0, 5, now + timedelta(minutes=30))
     stat = db_module.get_price_stat(conn, "p")
     assert stat["median"] == 450.0
     assert stat["sample_size"] == 5
+    history = db_module.get_price_stat_history(conn, "p")
+    assert [h["median"] for h in history] == [500.0, 450.0]
+
+
+def test_counters(conn, make_ad, now):
+    from datetime import timedelta
+    today = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    assert db_module.count_events_since(conn, today) == 0
+    db_module.insert_ad(conn, make_ad(ad_id="1"), "p1", now)
+    db_module.insert_ad(conn, make_ad(ad_id="2"), "p1", now)
+    db_module.insert_ad(conn, make_ad(ad_id="3"), "p2", now)
+    db_module.record_event(conn, "1", "p1", "new", 100.0, None, now)
+    db_module.record_event(conn, "2", "p1", "price_drop", 90.0, 100.0, now - timedelta(days=2))
+    assert db_module.count_events_since(conn, today) == 1
+    assert db_module.count_distinct_profiles(conn) == 2
 
 
 def test_profile_prices(conn, make_ad, now):

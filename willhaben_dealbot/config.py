@@ -90,3 +90,27 @@ def load_config(path: str | Path) -> Config:
         if profile.keywords:
             cfg.profiles.append(profile)
     return cfg
+
+
+def save_config(cfg: Config, path: str | Path) -> None:
+    parser = configparser.ConfigParser()
+    parser["DEFAULT"] = {
+        "telegram_bot_token": cfg.telegram_token,
+        "telegram_chat_id": cfg.telegram_chat_id,
+        "min_interval_seconds": str(cfg.min_interval_seconds),
+        "db_path": cfg.db_path,
+        "default_exclude_keywords": ", ".join(cfg.default_exclude_keywords),
+    }
+    for profile in cfg.profiles:
+        parser[f"search:{profile.name}"] = {
+            "keywords": profile.keywords,
+            "category_id": profile.category_id,
+            "price_min": "" if profile.price_min is None else str(profile.price_min),
+            "price_max": "" if profile.price_max is None else str(profile.price_max),
+            "exclude_keywords": ", ".join(profile.exclude_keywords),
+            "bundesland": profile.bundesland,
+            "deal_threshold_percent": str(profile.deal_threshold_percent),
+        }
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write("; willhaben-dealbot Konfiguration (zuletzt gespeichert durch die GUI)\n")
+        parser.write(fh)
