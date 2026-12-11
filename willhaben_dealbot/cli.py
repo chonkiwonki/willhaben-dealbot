@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import logging.handlers
 import random
 import sys
 import time
@@ -17,6 +18,21 @@ log = logging.getLogger("willhaben_dealbot")
 
 PROGRAM_DIR = Path(__file__).resolve().parent.parent
 DEFAULT_CONFIG = PROGRAM_DIR / "config.ini"
+LOG_FILE = PROGRAM_DIR / "dealbot.log"
+LOG_MAX_BYTES = 5 * 1024 * 1024
+LOG_BACKUPS = 3
+
+
+def setup_logging(verbose: bool = False, log_file: Path = LOG_FILE) -> None:
+    handlers: list = [logging.StreamHandler(sys.stderr)]
+    try:
+        handlers.append(logging.handlers.RotatingFileHandler(
+            log_file, maxBytes=LOG_MAX_BYTES, backupCount=LOG_BACKUPS, encoding="utf-8"))
+    except OSError:
+        pass
+    logging.basicConfig(level=logging.DEBUG if verbose else logging.INFO,
+                        format="%(asctime)s %(levelname)s %(message)s",
+                        handlers=handlers, force=True)
 
 
 def _resolve_db_path(cfg, args) -> str:
@@ -62,8 +78,9 @@ def cmd_run(cfg, args) -> int:
     if not cfg.profiles:
         log.error("Keine Suchprofile in config.ini gefunden (Abschnitte [search:...]).")
         return 2
-    while True:
-        between = None if getattr(args, "once", False) else (lambda: time.sleep(random.uniform(0, 60)))
+    try:
+        while True:
+            between = None if getattr(args, "once", False) else (lambda: time.sleep(random.uniform(0, 60)))
         warnings: list[str] = []
         results = run_once(cfg, conn, search_ads, notifier=notifier, between_profiles=between,
                            warnings=warnings)
@@ -79,12 +96,15 @@ def cmd_run(cfg, args) -> int:
                     log.info("[%s] Neue Anzeige: %s (%s)%s", profile_name, hit.ad.title, format_price(hit.ad.price), score)
             if not hits:
                 log.info("[%s] keine neuen Treffer", profile_name)
-        if getattr(args, "once", False):
-            return 0
-        jitter = random.uniform(0, 60)
-        log.info("Nächster Durchlauf in %d Sekunden (+ Jitter %.0f s, Strg+C zum Beenden).",
-                 cfg.min_interval_seconds, jitter)
-        time.sleep(cfg.min_interval_seconds + jitter)
+            if getattr(args, "once", False):
+                return 0
+            jitter = random.uniform(0, 60)
+            log.info("Nächster Durchlauf in %d Sekunden (+ Jitter %.0f s, Strg+C zum Beenden).",
+                     cfg.min_interval_seconds, jitter)
+            time.sleep(cfg.min_interval_seconds + jitter)
+    except KeyboardInterrupt:
+        log.info("Beendet durch Strg+C.")
+        return 0
 
 
 def cmd_test_notify(cfg, args) -> int:
@@ -111,10 +131,7 @@ def cmd_list(cfg, args) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    logging.basicConfig(
-        level=logging.DEBUG if args.verbose else logging.INFO,
-        format="%(asctime)s %(levelname)s %(message)s",
-    )
+    setup_logging(verbose=args.verbose)
     try:
         cfg = load_config(args.config)
     except FileNotFoundError as exc:

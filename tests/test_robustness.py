@@ -1,0 +1,48 @@
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
+
+from willhaben_dealbot import monitor
+from willhaben_dealbot.cli import LOG_BACKUPS, LOG_MAX_BYTES, setup_logging
+from willhaben_dealbot.notify import vienna_now, minutes_since
+import logging
+
+
+def test_vienna_timezone():
+    now = vienna_now()
+    assert now.tzinfo == ZoneInfo("Europe/Vienna")
+    created = now - timedelta(minutes=90)
+    assert minutes_since(created, now) == 90
+
+
+def test_profile_pause_blocks_until_timeout(conn, cfg, now):
+    monitor.pause_profile(conn, "p", now, pause_seconds=1800)
+    assert monitor.should_run(conn, "p", 180, now + timedelta(minutes=29)) is False
+    assert monitor.should_run(conn, "p", 180, now + timedelta(minutes=31)) is True
+
+
+def test_api_failure_warns_and_pauses(conn, cfg, now):
+    from willhaben_dealbot.api import UnexpectedSchemaError
+
+    def broken(p):
+        raise UnexpectedSchemaError("Struktur geaendert")
+
+    warnings = []
+    results = monitor.run_once(cfg, conn, broken, now=now, warnings=warnings)
+    assert results["iphone"] == []
+    assert any("pausiert" in w for w in warnings)
+
+
+def test_log_rotation_config(tmp_path):
+    setup_logging(verbose=False, log_file=tmp_path / "dealbot.log")
+    root = logging.getLogger()
+    rotating = [h for h in root.handlers if isinstance(h, logging.handlers.RotatingFileHandler)]
+    assert rotating, "RotatingFileHandler fehlt"
+    assert rotating[0].maxBytes == LOG_MAX_BYTES == 5 * 1024 * 1024
+    assert rotating[0].backupCount == LOG_BACKUPS
+    logging.getLogger().handlers = []
+
+
+def test_db_busy_timeout_and_wal(conn):
+    assert conn.execute("PRAGMA busy_timeout").fetchone()[0] == 30000
+    mode = conn.execute("PRAGMA journal_mode").fetchone()[0]
+    assert mode.lower() == "wal"

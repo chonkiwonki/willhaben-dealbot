@@ -2,13 +2,14 @@ from __future__ import annotations
 
 import statistics
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from . import db as db_module
 from .api import Ad
 
 ALERT_COOLDOWN_SECONDS = 24 * 3600
 SILENT_FAILURE_SECONDS = 2 * 3600
+PROFILE_PAUSE_SECONDS = 30 * 60
 
 
 @dataclass
@@ -35,6 +36,13 @@ def ad_text(ad: Ad) -> str:
 
 
 def should_run(conn, profile_name: str, min_interval_seconds: int, now: datetime) -> bool:
+    paused_raw = db_module.get_state(conn, f"paused:{profile_name}")
+    if paused_raw:
+        try:
+            if now < datetime.fromisoformat(paused_raw):
+                return False
+        except ValueError:
+            pass
     raw = db_module.get_state(conn, f"last_run:{profile_name}")
     if raw is None:
         return True
@@ -43,6 +51,12 @@ def should_run(conn, profile_name: str, min_interval_seconds: int, now: datetime
     except ValueError:
         return True
     return (now - last_run).total_seconds() >= min_interval_seconds
+
+
+def pause_profile(conn, profile_name: str, now: datetime,
+                  pause_seconds: int = PROFILE_PAUSE_SECONDS) -> None:
+    until = now + timedelta(seconds=pause_seconds)
+    db_module.set_state(conn, f"paused:{profile_name}", until.isoformat())
 
 
 def mark_run(conn, profile_name: str, now: datetime) -> None:
@@ -143,7 +157,15 @@ def run_once(cfg, conn, search_fn, notifier=None, now: datetime | None = None,
         if not should_run(conn, profile.name, cfg.min_interval_seconds, now):
             results[profile.name] = []
             continue
-        ads = search_fn(profile)
+        try:
+            ads = search_fn(profile)
+        except Exception as exc:
+            msg = f"Profil {profile.name}: Abfrage fehlgeschlagen ({exc}) - pausiert fuer 30 Min"
+            if warnings is not None:
+                warnings.append(msg)
+            pause_profile(conn, profile.name, now)
+            results[profile.name] = []
+            continue
         warning = check_silent_failure(conn, profile.name, len(ads), now)
         if warning and warnings is not None:
             warnings.append(warning)

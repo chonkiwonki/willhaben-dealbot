@@ -10,7 +10,9 @@ import webbrowser
 import zlib
 from datetime import datetime, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
+VIENNA = ZoneInfo("Europe/Vienna")
 NTFY_BASE_URL = "https://ntfy.sh"
 PROGRAM_DIR = Path(__file__).resolve().parent.parent
 ICON_PATH = PROGRAM_DIR / "icon.ico"
@@ -22,12 +24,16 @@ def format_price(price: float | None) -> str:
     return f"{price:.2f} €".replace(".", ",")
 
 
+def vienna_now() -> datetime:
+    return datetime.now(VIENNA)
+
+
 def minutes_since(created: datetime | None, now: datetime | None = None) -> int | None:
     if created is None:
         return None
-    now = now or datetime.now(timezone.utc)
+    now = now or vienna_now()
     if created.tzinfo is None:
-        created = created.replace(tzinfo=timezone.utc)
+        created = created.replace(tzinfo=VIENNA)
     delta = (now - created).total_seconds()
     return max(0, int(delta // 60))
 

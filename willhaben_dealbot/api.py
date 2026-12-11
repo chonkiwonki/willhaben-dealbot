@@ -14,13 +14,20 @@ AD_DETAIL_URL = "https://publicapi.willhaben.at/api/v1.0/adDetail/{ad_id}"
 AD_PAGE_URL = "https://www.willhaben.at/iad/{ad_id}"
 
 DEFAULT_TIMEOUT = 30
-MAX_RETRIES = 4
+MAX_RETRIES = 2  # => maximal 3 Versuche, dann Profil pausieren
 BACKOFF_BASE_SECONDS = 5
 BACKOFF_MAX_SECONDS = 120
 ROWS_PER_PAGE = 50
 
+LIST_KEYS = ("adsListAd", "ads", "results", "searchResult", "items")
+NO_PRICE_MARKERS = ("vb", "auf anfrage", "anfrage", "zu verschenken", "gratis", "tauschen", "kein preis")
+
 
 class ApiError(RuntimeError):
+    pass
+
+
+class UnexpectedSchemaError(ApiError):
     pass
 
 
@@ -97,8 +104,14 @@ def _parse_price(value) -> float | None:
         return None
     if isinstance(value, (int, float)):
         return float(value)
-    cleaned = "".join(ch for ch in str(value) if ch.isdigit() or ch in ",.-")
-    cleaned = cleaned.replace(",", ".")
+    text = str(value).strip().lower()
+    if not text or any(marker in text for marker in NO_PRICE_MARKERS):
+        return None
+    cleaned = text.replace("eur", " ").replace("€", " ").replace("chf", " ").strip()
+    cleaned = cleaned.replace(".", "").replace(",", ".").rstrip(".-")
+    cleaned = "".join(ch for ch in cleaned if ch.isdigit() or ch == ".")
+    if not cleaned or cleaned == ".":
+        return None
     try:
         return float(cleaned)
     except ValueError:
@@ -142,21 +155,25 @@ def _parse_ad(entry: dict) -> Ad | None:
     return Ad(ad_id=ad_id, title=title, price=price, created=created, url=url, description=description)
 
 
-def parse_search_response(data: dict) -> list[Ad]:
+def parse_search_response(data) -> list[Ad]:
+    if not isinstance(data, dict):
+        raise UnexpectedSchemaError(f"API-Antwort ist kein JSON-Objekt: {type(data).__name__}")
     candidates = [data]
     if isinstance(data.get("result"), dict):
         candidates.append(data["result"])
     entries = None
     for candidate in candidates:
-        for key in ("adsListAd", "ads", "results", "searchResult", "items"):
-            value = candidate.get(key)
-            if isinstance(value, list):
+        for key in LIST_KEYS:
+            if key in candidate:
+                value = candidate[key]
+                if not isinstance(value, list):
+                    raise UnexpectedSchemaError(f"Feld '{key}' ist keine Liste (API-Struktur geaendert?)")
                 entries = value
                 break
         if entries is not None:
             break
     if entries is None:
-        return []
+        raise UnexpectedSchemaError("kein bekanntes Ergebnisfeld in der API-Antwort (Struktur geaendert?)")
     ads = [ad for ad in (_parse_ad(entry) for entry in entries if isinstance(entry, dict)) if ad]
     return ads
 

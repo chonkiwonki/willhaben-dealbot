@@ -136,7 +136,17 @@ pip install -r requirements.txt
 pytest
 ```
 
-Alle 55 Tests laufen mit gemockten API-Antworten – es wird kein echtes Netzwerk angefragt.
+Alle 65 Tests laufen mit gemockten API-Antworten – es wird kein echtes Netzwerk angefragt (inkl. Integrations-Smoke-Test: neue Anzeige, Preissenkung, Ausschlusswort, leere Antwort, kaputtes JSON).
+
+## Robustheit (QA)
+
+- **API-Bruch-Erkennung:** jede Antwort wird auf das erwartete JSON-Schema geprüft; bei unerwarteter Struktur sofort Warnung + Profil-Pause (statt stiller 0-Treffer).
+- **Preis-Parsing:** österreichische Formate (`EUR 1.234,-`, `1.234 €`, `1.234,56 €`); `Vb` / `auf Anfrage` / `gratis` = kein Preis (kein Median-Einfluss).
+- **SQLite:** WAL-Modus + `busy_timeout=30s` — GUI- und Worker-Thread können parallel schreiben, keine „database is locked“-Fehler.
+- **Retry:** Exponential-Backoff (5 s → 10 s), maximal 3 Versuche; danach Profil-Pause (30 Min) + Warnung.
+- **Zeitzone:** Anzeige „Minuten seit Einstellung“ und Log-Zeitstempel in Europe/Vienna.
+- **Log-Datei:** `dealbot.log` neben der exe, rotierend (max. 5 MB, 3 Backups) — für die Diagnose immer greifbar.
+- **Sauberes Beenden:** Stop/Strg+C beendet den Worker-Thread sauber (Daemon-Thread + stop_event, auch mitten in einer HTTP-Anfrage durch Timeout)."
 
 ## Hinweise
 

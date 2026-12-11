@@ -13,6 +13,8 @@ from .config import Config, SearchProfile, load_config, save_config
 from .monitor import run_once
 from .notify import (ICON_PATH, AcousticAlert, MultiNotifier, NtfyNotifier,
                      WindowsToastNotifier, flash_window)
+from .cli import setup_logging
+from .notify import vienna_now
 from .selftest import ampel, run_selftest
 
 try:
@@ -401,7 +403,7 @@ class DealbotApp(ctk.CTk if ctk else object):
             webbrowser.open(self.deal_urls[selection[0]])
 
     def _log(self, message: str):
-        timestamp = datetime.now().strftime("%H:%M:%S")
+        timestamp = vienna_now().strftime("%H:%M:%S")
         self.log_box.configure(state="normal")
         self.log_box.insert("end", f"{timestamp}  {message}\n")
         lines = int(self.log_box.index("end-1c").split(".")[0])
@@ -570,6 +572,7 @@ class DealbotApp(ctk.CTk if ctk else object):
 def main():
     if ctk is None:
         raise SystemExit("customtkinter ist nicht installiert: pip install customtkinter")
+    setup_logging(verbose=False)
     app = DealbotApp()
     app.protocol("WM_DELETE_WINDOW", app.on_close)
     app.mainloop()

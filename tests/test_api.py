@@ -42,9 +42,37 @@ def test_parse_search_response_nested_result():
     assert len(ads) == 1 and ads[0].ad_id == "7"
 
 
-def test_parse_search_response_empty():
-    assert parse_search_response({}) == []
-    assert parse_search_response({"adsListAd": "kaputt"}) == []
+def test_parse_search_response_empty_list_is_valid():
+    assert parse_search_response({"adsListAd": []}) == []
+
+
+def test_parse_search_response_broken_schema_raises():
+    from willhaben_dealbot.api import UnexpectedSchemaError
+    with pytest.raises(UnexpectedSchemaError):
+        parse_search_response({})
+    with pytest.raises(UnexpectedSchemaError):
+        parse_search_response({"adsListAd": "kaputt"})
+    with pytest.raises(UnexpectedSchemaError):
+        parse_search_response({"irgendwas": 42})
+    with pytest.raises(UnexpectedSchemaError):
+        parse_search_response([1, 2, 3])
+
+
+def test_parse_price_austrian_formats():
+    from willhaben_dealbot.api import _parse_price
+    assert _parse_price("EUR 1.234,-") == 1234.0
+    assert _parse_price("1.234 €") == 1234.0
+    assert _parse_price("1.234,56 €") == 1234.56
+    assert _parse_price("499 €") == 499.0
+    assert _parse_price(499) == 499.0
+    assert _parse_price("Vb") is None
+    assert _parse_price("VB") is None
+    assert _parse_price("auf Anfrage") is None
+    assert _parse_price("zu verschenken") is None
+    assert _parse_price("gratis") is None
+    assert _parse_price("") is None
+    assert _parse_price(None) is None
+    assert _parse_price("kauderwelsch") is None
 
 
 def test_parse_created_variants():
