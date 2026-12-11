@@ -148,6 +148,28 @@ def test_no_repeat_alarm_within_24h(conn, cfg, make_ad, now):
     assert [h.kind for h in sent] == ["price_drop", "price_drop"]
 
 
+def test_silent_failure_warns_after_2h_without_results(conn, cfg, make_ad, now):
+    from datetime import timedelta
+    from willhaben_dealbot import monitor
+    monitor.scan_profile(conn, cfg.profiles[0], [make_ad("1", price=500.0)], now)
+    monitor.refresh_price_stats(conn, "iphone", now)
+    warnings = []
+    monitor.run_once(cfg, conn, lambda p: [make_ad("1", price=500.0)], now=now, warnings=warnings)
+    assert warnings == []
+    monitor.run_once(cfg, conn, lambda p: [], now=now + timedelta(hours=1), warnings=warnings)
+    assert warnings == []
+    monitor.run_once(cfg, conn, lambda p: [], now=now + timedelta(hours=3), warnings=warnings)
+    assert any("liefert seit" in w and "iphone" in w for w in warnings)
+
+
+def test_silent_failure_not_triggered_without_median(conn, cfg, now):
+    warnings = []
+    monitor.run_once(cfg, conn, lambda p: [], now=now, warnings=warnings)
+    monitor.run_once(cfg, conn, lambda p: [], now=now + __import__("datetime").timedelta(hours=5),
+                     warnings=warnings)
+    assert warnings == []
+
+
 def test_between_profiles_jitter_hook(conn, cfg, make_ad, now):
     cfg.profiles.append(type(cfg.profiles[0])(name="rad", keywords="fahrrad"))
     sleeps = []

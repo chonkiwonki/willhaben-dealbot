@@ -24,12 +24,22 @@ class SearchProfile:
 
 @dataclass
 class Config:
-    telegram_token: str = ""
-    telegram_chat_id: str = ""
+    ntfy_topic: str = ""
+    sound_enabled: bool = True
+    sound_volume: int = 80
     min_interval_seconds: int = 180
     db_path: str = "dealbot.db"
     default_exclude_keywords: list[str] = field(default_factory=lambda: list(BUILTIN_EXCLUDE_KEYWORDS))
     profiles: list[SearchProfile] = field(default_factory=list)
+
+
+def _parse_bool(raw: str, default: bool) -> bool:
+    raw = (raw or "").strip().lower()
+    if raw in ("1", "true", "ja", "yes", "on"):
+        return True
+    if raw in ("0", "false", "nein", "no", "off"):
+        return False
+    return default
 
 
 def _parse_optional_float(raw: str) -> float | None:
@@ -55,14 +65,15 @@ def load_config(path: str | Path) -> Config:
 
     cfg = Config()
     defaults = parser.defaults()
-    cfg.telegram_token = (
-        os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
-        or defaults.get("telegram_bot_token", "").strip()
+    cfg.ntfy_topic = (
+        os.environ.get("NTFY_TOPIC", "").strip()
+        or defaults.get("ntfy_topic", "").strip()
     )
-    cfg.telegram_chat_id = (
-        os.environ.get("TELEGRAM_CHAT_ID", "").strip()
-        or defaults.get("telegram_chat_id", "").strip()
-    )
+    cfg.sound_enabled = _parse_bool(defaults.get("sound_enabled", ""), True)
+    try:
+        cfg.sound_volume = int((defaults.get("sound_volume", "") or "80").strip() or 80)
+    except ValueError:
+        cfg.sound_volume = 80
     cfg.min_interval_seconds = int(defaults.get("min_interval_seconds", "180").strip() or 180)
     cfg.db_path = defaults.get("db_path", "dealbot.db").strip() or "dealbot.db"
     raw_excludes = defaults.get("default_exclude_keywords", "").strip()
@@ -95,8 +106,9 @@ def load_config(path: str | Path) -> Config:
 def save_config(cfg: Config, path: str | Path) -> None:
     parser = configparser.ConfigParser()
     parser["DEFAULT"] = {
-        "telegram_bot_token": cfg.telegram_token,
-        "telegram_chat_id": cfg.telegram_chat_id,
+        "ntfy_topic": cfg.ntfy_topic,
+        "sound_enabled": "ja" if cfg.sound_enabled else "nein",
+        "sound_volume": str(cfg.sound_volume),
         "min_interval_seconds": str(cfg.min_interval_seconds),
         "db_path": cfg.db_path,
         "default_exclude_keywords": ", ".join(cfg.default_exclude_keywords),

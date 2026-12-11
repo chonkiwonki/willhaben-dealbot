@@ -1,9 +1,9 @@
-from datetime import datetime, timedelta, timezone
-
 import pytest
 
 from willhaben_dealbot.monitor import Hit
-from willhaben_dealbot.notify import TelegramNotifier, build_message, format_price, minutes_since
+from willhaben_dealbot.notify import (AcousticAlert, MultiNotifier, NtfyNotifier,
+                                      _beep_wav_bytes, deal_body, deal_title,
+                                      format_price, minutes_since)
 
 
 def test_format_price():
@@ -12,64 +12,87 @@ def test_format_price():
 
 
 def test_minutes_since():
+    from datetime import datetime, timedelta, timezone
     now = datetime(2025, 1, 10, 12, 0, tzinfo=timezone.utc)
     created = now - timedelta(minutes=42)
     assert minutes_since(created, now) == 42
     assert minutes_since(None, now) is None
 
 
-def test_build_message_new_ad(make_ad):
-    hit = Hit(kind="new", ad=make_ad("1", title="iPhone 14", price=499.0, minutes_ago=30), profile="iphone")
-    text = build_message(hit)
-    assert "Neue Anzeige" in text
-    assert "iPhone 14" in text
-    assert "499,00 €" in text
-    assert "https://www.willhaben.at/iad/1" in text
-    assert "vor 30 Minuten" in text
+def test_deal_title_format(make_ad):
+    hit = Hit(kind="new", ad=make_ad("1", title="iPhone 14", price=400.0), profile="p",
+              deal_score=60.0)
+    assert deal_title(hit) == "Deal: iPhone 14 400 EUR (-60%)"
 
 
-def test_build_message_price_drop(make_ad):
-    hit = Hit(kind="price_drop", ad=make_ad("1", price=420.0, minutes_ago=200),
-              profile="iphone", old_price=500.0)
-    text = build_message(hit)
-    assert "Preissenkung" in text
-    assert "420,00 €" in text
-    assert "500,00 €" in text
-    assert "vor 200 Minuten" in text
+def test_deal_body_contains_link_price_score(make_ad):
+    hit = Hit(kind="price_drop", ad=make_ad("1", title="iPhone 14", price=420.0, minutes_ago=30),
+              profile="p", old_price=500.0, deal_score=16.0, median=500.0)
+    body = deal_body(hit)
+    assert "Preissenkung" in body
+    assert "iPhone 14" in body
+    assert "420,00 €" in body and "500,00 €" in body
+    assert "-16 %" in body
+    assert "https://www.willhaben.at/iad/1" in body
+    assert "vor 30 Minuten" in body
 
 
-def test_build_message_includes_deal_score_and_median(make_ad):
-    hit = Hit(kind="new", ad=make_ad("1", price=400.0, minutes_ago=10),
-              profile="iphone", deal_score=60.0, median=1000.0)
-    text = build_message(hit)
-    assert "Deal-Score" in text
-    assert "60 %" in text
-    assert "1.000,00 €" in text or "1000,00 €" in text
-
-
-def test_build_message_escapes_html(make_ad):
-    hit = Hit(kind="new", ad=make_ad("1", title="A <b> & Co"), profile="p")
-    text = build_message(hit)
-    assert "A &lt;b&gt; &amp; Co" in text
-
-
-def test_notifier_posts_to_telegram(make_ad):
+def test_ntfy_posts_to_topic(make_ad):
     sent = []
 
-    def fake_post(url, payload):
-        sent.append((url, payload))
-        return {"ok": True}
+    def fake_post(url, body, headers):
+        sent.append((url, body, headers))
+        return True
 
-    notifier = TelegramNotifier("123:ABC", "42", post_json=fake_post)
-    hit = Hit(kind="new", ad=make_ad("1", title="iPhone 14"), profile="iphone")
+    notifier = NtfyNotifier("willhaben-dana-x7k2p", post=fake_post)
+    hit = Hit(kind="new", ad=make_ad("1", title="iPhone 14", price=400.0), profile="p", deal_score=60.0)
     assert notifier.notify(hit) is True
-    url, payload = sent[0]
-    assert url == "https://api.telegram.org/bot123:ABC/sendMessage"
-    assert payload["chat_id"] == "42"
-    assert payload["parse_mode"] == "HTML"
-    assert "iPhone 14" in payload["text"]
+    url, body, headers = sent[0]
+    assert url == "https://ntfy.sh/willhaben-dana-x7k2p"
+    assert headers["Title"] == "Deal: iPhone 14 400 EUR (-60%)"
+    assert headers["Click"] == "https://www.willhaben.at/iad/1"
+    assert "iPhone 14" in body and "https://www.willhaben.at/iad/1" in body
 
 
-def test_notifier_requires_credentials():
+def test_ntfy_requires_topic():
     with pytest.raises(ValueError):
-        TelegramNotifier("", "42")
+        NtfyNotifier("  ")
+
+
+def test_ntfy_send_message():
+    sent = []
+    notifier = NtfyNotifier("topic-x", post=lambda u, b, h: sent.append((u, b, h)) or True)
+    assert notifier.send_message("hallo", title="test") is True
+    assert sent[0][0] == "https://ntfy.sh/topic-x"
+
+
+def test_multi_notifier_sends_to_all(make_ad):
+    calls = []
+
+    class Fake:
+        def notify(self, hit):
+            calls.append(hit)
+            return True
+
+    hit = Hit(kind="new", ad=make_ad("1"), profile="p")
+    notifier = MultiNotifier([Fake(), Fake(), None])
+    assert notifier.notify(hit) is True
+    assert len(calls) == 2
+
+
+def test_toast_notifier_noop_off_windows():
+    from willhaben_dealbot.notify import WindowsToastNotifier
+    toast = WindowsToastNotifier(sound=False)
+    if not toast._is_windows():
+        assert toast.notify(None) is False
+
+
+def test_acoustic_alert_disabled_is_noop():
+    alert = AcousticAlert(enabled=False, volume=80)
+    alert.play()
+
+
+def test_beep_wav_bytes_valid_header():
+    data = _beep_wav_bytes(80)
+    assert data[:4] == b"RIFF" and data[8:12] == b"WAVE"
+    assert len(data) > 44
