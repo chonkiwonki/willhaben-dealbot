@@ -11,7 +11,9 @@ from . import db as db_module
 from .api import search_ads
 from .config import Config, SearchProfile, load_config, save_config
 from .monitor import run_once
-from .notify import AcousticAlert, MultiNotifier, NtfyNotifier, WindowsToastNotifier, flash_window
+from .notify import (ICON_PATH, AcousticAlert, MultiNotifier, NtfyNotifier,
+                     WindowsToastNotifier, flash_window)
+from .selftest import ampel, run_selftest
 
 try:
     import customtkinter as ctk
@@ -56,8 +58,11 @@ class MonitorThread(threading.Thread):
         self.out_queue.put(("status", "läuft"))
         while not self.stop_event.is_set():
             try:
+                warnings: list[str] = []
                 results = run_once(self.cfg, conn, search_ads, notifier=notifier, now=None,
-                                   between_profiles=lambda: self._sleep_jitter())
+                                   between_profiles=lambda: self._sleep_jitter(), warnings=warnings)
+                for warning in warnings:
+                    self.out_queue.put(("log", f"⚠️ {warning}"))
                 for profile_name, hits in results.items():
                     for hit in hits:
                         self.out_queue.put(("log", f"[{profile_name}] {hit.kind}: {hit.ad.title}"))
@@ -156,6 +161,8 @@ class DealbotApp(ctk.CTk if ctk else object):
         self._build_widgets()
         self._poll_queue()
         self._tick_countdown()
+        self._run_selftest()
+        self._setup_tray()
 
     def _build_widgets(self):
         top = ctk.CTkFrame(self)
@@ -309,6 +316,8 @@ class DealbotApp(ctk.CTk if ctk else object):
                     self.status_label.configure(text=f"Status: {payload}")
                 elif kind == "next":
                     self.countdown = int(payload)
+                elif kind == "ampel":
+                    self.ampel_label.configure(text=payload)
         except queue.Empty:
             pass
         self.after(200, self._poll_queue)
@@ -444,10 +453,14 @@ class DealbotApp(ctk.CTk if ctk else object):
                            fill="#aaaaaa")
 
     def on_close(self):
-        if self.thread and self.thread.is_alive():
-            self.thread.stop()
-            self.thread.join(timeout=5)
-        self.destroy()
+        if self.tray_icon is not None:
+            self.withdraw()
+            if not self._tray_running:
+                self._tray_running = True
+                threading.Thread(target=self.tray_icon.run, daemon=True).start()
+            self._log("Fenster minimiert (Systray). Toasts laufen weiter.")
+            return
+        self._quit_from_tray()
 
 
 def main():

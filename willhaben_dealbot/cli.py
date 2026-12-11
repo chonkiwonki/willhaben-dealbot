@@ -64,7 +64,11 @@ def cmd_run(cfg, args) -> int:
         return 2
     while True:
         between = None if getattr(args, "once", False) else (lambda: time.sleep(random.uniform(0, 60)))
-        results = run_once(cfg, conn, search_ads, notifier=notifier, between_profiles=between)
+        warnings: list[str] = []
+        results = run_once(cfg, conn, search_ads, notifier=notifier, between_profiles=between,
+                           warnings=warnings)
+        for warning in warnings:
+            log.warning("⚠️ %s", warning)
         for profile_name, hits in results.items():
             for hit in hits:
                 score = f" | Deal-Score {hit.deal_score:.0f}%" if hit.deal_score is not None else ""

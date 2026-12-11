@@ -8,6 +8,7 @@ from . import db as db_module
 from .api import Ad
 
 ALERT_COOLDOWN_SECONDS = 24 * 3600
+SILENT_FAILURE_SECONDS = 2 * 3600
 
 
 @dataclass
@@ -103,8 +104,35 @@ def scan_profile(conn, profile, ads: list[Ad], now: datetime,
     return hits
 
 
+def _last_nonempty(conn, profile_name: str) -> datetime | None:
+    raw = db_module.get_state(conn, f"last_nonempty:{profile_name}")
+    if raw is None:
+        return None
+    try:
+        return datetime.fromisoformat(raw)
+    except ValueError:
+        return None
+
+
+def check_silent_failure(conn, profile_name: str, result_count: int, now: datetime,
+                         silent_seconds: int = SILENT_FAILURE_SECONDS) -> str | None:
+    if result_count > 0:
+        db_module.set_state(conn, f"last_nonempty:{profile_name}", now.isoformat())
+        return None
+    stat = db_module.get_price_stat(conn, profile_name)
+    if stat is None or stat["median"] is None:
+        return None
+    last = _last_nonempty(conn, profile_name)
+    if last is None:
+        db_module.set_state(conn, f"last_nonempty:{profile_name}", now.isoformat())
+        return None
+    if (now - last).total_seconds() >= silent_seconds:
+        return f"Profil {profile_name} liefert seit ueber 2h keine Daten - API pruefen"
+    return None
+
+
 def run_once(cfg, conn, search_fn, notifier=None, now: datetime | None = None,
-             between_profiles=None) -> dict[str, list[Hit]]:
+             between_profiles=None, warnings: list | None = None) -> dict[str, list[Hit]]:
     now = now or db_module.utcnow()
     results: dict[str, list[Hit]] = {}
     first = True
@@ -116,6 +144,9 @@ def run_once(cfg, conn, search_fn, notifier=None, now: datetime | None = None,
             results[profile.name] = []
             continue
         ads = search_fn(profile)
+        warning = check_silent_failure(conn, profile.name, len(ads), now)
+        if warning and warnings is not None:
+            warnings.append(warning)
         hits = scan_profile(conn, profile, ads, now, extra_exclude=cfg.default_exclude_keywords)
         median, _sample_size = refresh_price_stats(conn, profile.name, now)
         for hit in hits:

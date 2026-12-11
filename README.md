@@ -14,6 +14,10 @@ Die exe **WillhabenDealbot.exe** (aus den Releases, siehe unten) startet eine gr
 - **Tab „Statistik“:** Median-Preisentwicklung des gewählten Profils als Diagramm (aus `price_stats`) sowie die Zähler „Deals heute“ und „aktive Profile“.
 - **Erststart ohne config.ini:** geführter Einrichtungsdialog fragt ntfy-Topic, Suchbegriff und Preisbereich ab und legt automatisch ein Profil an.
 - **Akustik-Alert + Fensterblinken** bei jedem Deal (in den Einstellungen mit Lautstärke-Regler ein-/ausschaltbar).
+- **Stille-Fehler-Erkennung:** liefert ein Profil über 2 Stunden null Ergebnisse, obwohl ein Median bekannt ist, erscheint die Warnung „Profil X liefert seit über 2h keine Daten – API prüfen“ im Log und in der Statusanzeige.
+- **„📋 Diagnose kopieren“** legt die letzten 100 Log-Zeilen in die Zwischenablage.
+- **Selbsttest beim Start** prüft config, willhaben-API und ntfy und zeigt das Ergebnis als Ampel-Statuszeile (🟢/🔴) im Hauptfenster.
+- **Systray:** Fenster schließen minimiert in den Systray (Tray-Icon mit Menü: Öffnen / Monitoring Start/Stopp / Beenden). Toast-Benachrichtigungen laufen im Tray-Modus weiter.
 
 Die `config.ini` bleibt als **optionale Feinjustierung** (z. B. Kategorie-IDs, Deal-Schwellen, globale Ausschlussliste) — alles Wesentliche geht aber über die GUI.
 
@@ -132,7 +136,7 @@ pip install -r requirements.txt
 pytest
 ```
 
-Alle 50 Tests laufen mit gemockten API-Antworten – es wird kein echtes Netzwerk angefragt.
+Alle 55 Tests laufen mit gemockten API-Antworten – es wird kein echtes Netzwerk angefragt.
 
 ## Hinweise
 
