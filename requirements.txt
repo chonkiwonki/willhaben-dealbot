@@ -1,0 +1,3 @@
+# Laufzeit: nur Python-Standardbibliothek (keine Installation nötig).
+# Für die Tests wird pytest benötigt:
+pytest>=7.0

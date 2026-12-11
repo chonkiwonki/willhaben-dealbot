@@ -1,0 +1,174 @@
+from __future__ import annotations
+
+import json
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from dataclasses import dataclass
+from datetime import datetime, timezone
+
+USER_AGENT = "willhaben-dealbot/1.0 (privater willhaben.at Preis-Monitor; lokaler Nutzer)"
+SEARCH_URL = "https://www.willhaben.at/iapi/search"
+AD_DETAIL_URL = "https://publicapi.willhaben.at/api/v1.0/adDetail/{ad_id}"
+AD_PAGE_URL = "https://www.willhaben.at/iad/{ad_id}"
+
+DEFAULT_TIMEOUT = 30
+MAX_RETRIES = 4
+BACKOFF_BASE_SECONDS = 5
+BACKOFF_MAX_SECONDS = 120
+ROWS_PER_PAGE = 50
+
+
+class ApiError(RuntimeError):
+    pass
+
+
+@dataclass
+class Ad:
+    ad_id: str
+    title: str
+    price: float | None
+    created: datetime | None
+    url: str
+
+
+def http_get_json(url: str, params: dict | None = None, timeout: int = DEFAULT_TIMEOUT) -> dict:
+    if params:
+        url = f"{url}?{urllib.parse.urlencode(params)}"
+    request = urllib.request.Request(
+        url,
+        headers={
+            "User-Agent": USER_AGENT,
+            "Accept": "application/json",
+        },
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            payload = response.read().decode("utf-8")
+    except urllib.error.HTTPError as exc:
+        raise ApiError(f"HTTP {exc.code} für {url}") from exc
+    except urllib.error.URLError as exc:
+        raise ApiError(f"Netzwerkfehler für {url}: {exc.reason}") from exc
+    try:
+        return json.loads(payload)
+    except json.JSONDecodeError as exc:
+        raise ApiError(f"Ungültige JSON-Antwort von {url}") from exc
+
+
+def fetch_with_backoff(get_json, max_retries: int = MAX_RETRIES,
+                       base_seconds: int = BACKOFF_BASE_SECONDS,
+                       max_seconds: int = BACKOFF_MAX_SECONDS,
+                       sleep=time.sleep):
+    delay = base_seconds
+    last_error: Exception | None = None
+    for attempt in range(max_retries + 1):
+        try:
+            return get_json()
+        except Exception as exc:
+            last_error = exc
+            if attempt >= max_retries:
+                break
+            sleep(delay)
+            delay = min(delay * 2, max_seconds)
+    raise ApiError(f"Anfrage nach {max_retries + 1} Versuchen fehlgeschlagen: {last_error}")
+
+
+def build_search_params(profile, page: int = 1) -> dict:
+    params = {
+        "keywords": profile.keywords,
+        "page": page,
+        "rowsPerPage": ROWS_PER_PAGE,
+    }
+    if profile.category_id:
+        params["categoryId"] = profile.category_id
+    if profile.price_min is not None:
+        params["priceMin"] = profile.price_min
+    if profile.price_max is not None:
+        params["priceMax"] = profile.price_max
+    if profile.bundesland:
+        params["bundesland"] = profile.bundesland.lower()
+    return params
+
+
+def _parse_price(value) -> float | None:
+    if value is None:
+        return None
+    if isinstance(value, (int, float)):
+        return float(value)
+    cleaned = "".join(ch for ch in str(value) if ch.isdigit() or ch in ",.-")
+    cleaned = cleaned.replace(",", ".")
+    try:
+        return float(cleaned)
+    except ValueError:
+        return None
+
+
+def parse_created(value) -> datetime | None:
+    if value is None:
+        return None
+    if isinstance(value, (int, float)):
+        ts = float(value)
+        if ts > 1e12:
+            ts /= 1000.0
+        return datetime.fromtimestamp(ts, tz=timezone.utc)
+    text = str(value).strip()
+    if not text:
+        return None
+    if text.isdigit():
+        return parse_created(int(text))
+    try:
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def _parse_ad(entry: dict) -> Ad | None:
+    ad_id = entry.get("id") or entry.get("adId") or entry.get("ad_id")
+    if ad_id is None:
+        return None
+    ad_id = str(ad_id)
+    title = str(entry.get("title") or entry.get("name") or "(ohne Titel)")
+    price = _parse_price(entry.get("price", entry.get("priceAmount", entry.get("priceDisplay"))))
+    created = parse_created(
+        entry.get("created") or entry.get("publishDate") or entry.get("publishedAt") or entry.get("createdAt")
+    )
+    url = str(entry.get("url") or entry.get("link") or AD_PAGE_URL.format(ad_id=ad_id))
+    return Ad(ad_id=ad_id, title=title, price=price, created=created, url=url)
+
+
+def parse_search_response(data: dict) -> list[Ad]:
+    candidates = [data]
+    if isinstance(data.get("result"), dict):
+        candidates.append(data["result"])
+    entries = None
+    for candidate in candidates:
+        for key in ("adsListAd", "ads", "results", "searchResult", "items"):
+            value = candidate.get(key)
+            if isinstance(value, list):
+                entries = value
+                break
+        if entries is not None:
+            break
+    if entries is None:
+        return []
+    ads = [ad for ad in (_parse_ad(entry) for entry in entries if isinstance(entry, dict)) if ad]
+    return ads
+
+
+def search_ads(profile, get_json=None) -> list[Ad]:
+    if get_json is None:
+        params = build_search_params(profile)
+        get_json = lambda: http_get_json(SEARCH_URL, params=params)
+    data = fetch_with_backoff(get_json)
+    return parse_search_response(data)
+
+
+def fetch_ad_detail(ad_id: str, get_json=None) -> dict:
+    if get_json is None:
+        url = AD_DETAIL_URL.format(ad_id=ad_id)
+        get_json = lambda: http_get_json(url)
+    return fetch_with_backoff(get_json)

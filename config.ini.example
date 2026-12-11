@@ -1,0 +1,40 @@
+; willhaben-dealbot Konfiguration
+; Datei nach "config.ini" kopieren und ausfüllen.
+;
+; [DEFAULT] gilt global für alle Suchprofile:
+;   telegram_bot_token    Token deines Telegram-Bots (von @BotFather)
+;   telegram_chat_id      Deine Telegram-Chat-ID (z. B. über @userinfobot)
+;   min_interval_seconds  Mindestabstand zwischen zwei Suchen desselben Profils
+;                         in Sekunden (Standard 180 = max. 1 Abfrage alle 3 Minuten)
+;   db_path               Pfad zur SQLite-Datenbank (relativ zum Programmordner)
+;
+; Jedes Suchprofil steht in einem eigenen Abschnitt [search:NAME]:
+;   keywords          Suchbegriff (Pflicht)
+;   category_id       willhaben Kategorie-ID (leer = alle Kategorien)
+;   price_min         kleinster Preis in EUR (leer = ohne Untergrenze)
+;   price_max         größter Preis in EUR (leer = ohne Obergrenze)
+;   exclude_keywords  kommagetrennte Wörter, die eine Anzeige ausschließen
+;   bundesland        Bundesland, z. B. wien, niederoesterreich, steiermark
+;                     (leer = ganz Österreich)
+
+[DEFAULT]
+telegram_bot_token =
+telegram_chat_id =
+min_interval_seconds = 180
+db_path = dealbot.db
+
+[search:iphone]
+keywords = iphone 14
+category_id =
+price_min =
+price_max = 800
+exclude_keywords = defekt, gesperrt, tauschen, reparatur
+bundesland = wien
+
+[search:fahrrad]
+keywords = mountainbike
+category_id =
+price_min = 100
+price_max = 600
+exclude_keywords = rahmenbruch, unfall
+bundesland =

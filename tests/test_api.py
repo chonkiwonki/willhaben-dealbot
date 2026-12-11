@@ -1,0 +1,100 @@
+import pytest
+
+from willhaben_dealbot import api
+from willhaben_dealbot.api import ApiError, fetch_with_backoff, parse_created, parse_search_response
+
+
+def test_build_search_params(profile):
+    params = api.build_search_params(profile)
+    assert params["keywords"] == "iphone 14"
+    assert params["categoryId"] == "1234"
+    assert params["priceMin"] == 100.0
+    assert params["priceMax"] == 800.0
+    assert params["bundesland"] == "wien"
+    assert params["rowsPerPage"] == api.ROWS_PER_PAGE
+
+
+def test_build_search_params_omits_empty_values():
+    from willhaben_dealbot.config import SearchProfile
+    profile = SearchProfile(name="x", keywords="rad")
+    params = api.build_search_params(profile)
+    assert "categoryId" not in params
+    assert "priceMin" not in params
+    assert "priceMax" not in params
+    assert "bundesland" not in params
+
+
+def test_parse_search_response(search_payload):
+    ads = parse_search_response(search_payload)
+    assert [a.ad_id for a in ads] == ["1001", "1002", "1003"]
+    assert ads[0].title == "iPhone 14 128GB wie neu"
+    assert ads[0].price == 499.0
+    assert ads[0].url == "https://www.willhaben.at/iad/iphone-14/1001"
+    assert ads[1].created is not None
+    assert ads[2].price == 749.0
+    assert ads[2].created is not None
+    assert ads[2].url == "https://www.willhaben.at/iad/1003"
+
+
+def test_parse_search_response_nested_result():
+    data = {"result": {"ads": [{"id": 7, "title": "x", "price": 10}]}}
+    ads = parse_search_response(data)
+    assert len(ads) == 1 and ads[0].ad_id == "7"
+
+
+def test_parse_search_response_empty():
+    assert parse_search_response({}) == []
+    assert parse_search_response({"adsListAd": "kaputt"}) == []
+
+
+def test_parse_created_variants():
+    iso = parse_created("2025-01-10T11:30:00Z")
+    assert iso is not None and iso.year == 2025 and iso.tzinfo is not None
+    epoch_s = parse_created(1736500000)
+    epoch_ms = parse_created(1736500000000)
+    assert epoch_s == epoch_ms
+    assert parse_created(None) is None
+    assert parse_created("kein datum") is None
+
+
+def test_search_ads_uses_injected_get_json(profile, search_payload):
+    calls = []
+
+    def fake_get_json():
+        calls.append(1)
+        return search_payload
+
+    ads = api.search_ads(profile, get_json=fake_get_json)
+    assert len(ads) == 3
+    assert calls == [1]
+
+
+def test_fetch_with_backoff_retries_then_succeeds():
+    attempts = []
+    sleeps = []
+
+    def flaky():
+        attempts.append(1)
+        if len(attempts) < 3:
+            raise ApiError("kaputt")
+        return {"ok": True}
+
+    result = fetch_with_backoff(flaky, base_seconds=5, max_seconds=120, sleep=sleeps.append)
+    assert result == {"ok": True}
+    assert len(attempts) == 3
+    assert sleeps == [5, 10]
+
+
+def test_fetch_with_backoff_gives_up():
+    sleeps = []
+
+    def always_fails():
+        raise ApiError("immer kaputt")
+
+    with pytest.raises(ApiError):
+        fetch_with_backoff(always_fails, max_retries=2, base_seconds=5, sleep=sleeps.append)
+    assert sleeps == [5, 10]
+
+
+def test_user_agent_is_identifiable():
+    assert "willhaben-dealbot" in api.USER_AGENT

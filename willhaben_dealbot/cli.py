@@ -1,0 +1,120 @@
+from __future__ import annotations
+
+import argparse
+import logging
+import sys
+import time
+from pathlib import Path
+
+from . import db as db_module
+from .api import search_ads
+from .config import load_config
+from .monitor import run_once
+from .notify import TelegramNotifier, format_price
+
+log = logging.getLogger("willhaben_dealbot")
+
+PROGRAM_DIR = Path(__file__).resolve().parent.parent
+DEFAULT_CONFIG = PROGRAM_DIR / "config.ini"
+
+
+def _resolve_db_path(cfg, args) -> str:
+    db_path = getattr(args, "db", None) or cfg.db_path
+    path = Path(db_path)
+    if not path.is_absolute():
+        path = PROGRAM_DIR / path
+    return str(path)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="willhaben-dealbot",
+        description="Überwacht willhaben.at-Suchen und meldet neue Anzeigen sowie Preissenkungen per Telegram.",
+    )
+    parser.add_argument("--config", default=str(DEFAULT_CONFIG), help="Pfad zur config.ini")
+    parser.add_argument("--db", default=None, help="Pfad zur SQLite-Datenbank (Standard: db_path aus config.ini)")
+    parser.add_argument("--verbose", "-v", action="store_true", help="Ausführliche Log-Ausgabe")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    run = sub.add_parser("run", help="Überwachung starten")
+    run.add_argument("--once", action="store_true", help="Nur einen einzigen Prüfdurchlauf ausführen")
+
+    sub.add_parser("test-telegram", help="Testnachricht an Telegram senden")
+    sub.add_parser("list", help="Gespeicherte Anzeigen anzeigen")
+    return parser
+
+
+def _make_notifier(cfg) -> TelegramNotifier | None:
+    if not cfg.telegram_token or not cfg.telegram_chat_id:
+        log.warning("Kein Telegram-Token/Chat-ID konfiguriert - Treffer werden nur protokolliert.")
+        return None
+    return TelegramNotifier(cfg.telegram_token, cfg.telegram_chat_id)
+
+
+def cmd_run(cfg, args) -> int:
+    conn = db_module.connect(_resolve_db_path(cfg, args))
+    notifier = _make_notifier(cfg)
+    if not cfg.profiles:
+        log.error("Keine Suchprofile in config.ini gefunden (Abschnitte [search:...]).")
+        return 2
+    while True:
+        results = run_once(cfg, conn, search_ads, notifier=notifier)
+        for profile_name, hits in results.items():
+            for hit in hits:
+                if hit.kind == "price_drop":
+                    log.info("[%s] Preissenkung: %s -> %s (vorher %s)",
+                             profile_name, hit.ad.title, format_price(hit.ad.price), format_price(hit.old_price))
+                else:
+                    log.info("[%s] Neue Anzeige: %s (%s)", profile_name, hit.ad.title, format_price(hit.ad.price))
+            if not hits:
+                log.info("[%s] keine neuen Treffer", profile_name)
+        if getattr(args, "once", False):
+            return 0
+        log.info("Nächster Durchlauf in %d Sekunden (Strg+C zum Beenden).", cfg.min_interval_seconds)
+        time.sleep(cfg.min_interval_seconds)
+
+
+def cmd_test_telegram(cfg, args) -> int:
+    notifier = _make_notifier(cfg)
+    if notifier is None:
+        log.error("Telegram ist nicht konfiguriert (telegram_bot_token / telegram_chat_id in config.ini).")
+        return 2
+    ok = notifier.send_message("✅ willhaben-dealbot: Telegram-Verbindung funktioniert!")
+    log.info("Testnachricht gesendet: %s", "OK" if ok else "FEHLER")
+    return 0 if ok else 1
+
+
+def cmd_list(cfg, args) -> int:
+    conn = db_module.connect(_resolve_db_path(cfg, args))
+    rows = db_module.list_ads(conn)
+    if not rows:
+        print("Noch keine Anzeigen gespeichert.")
+        return 0
+    for row in rows:
+        print(f"[{row['profile']}] {row['title']} | {format_price(row['price'])} "
+              f"(zuletzt gesehen: {format_price(row['last_price'])}) | {row['ad_id']}")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    logging.basicConfig(
+        level=logging.DEBUG if args.verbose else logging.INFO,
+        format="%(asctime)s %(levelname)s %(message)s",
+    )
+    try:
+        cfg = load_config(args.config)
+    except FileNotFoundError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    if args.command == "run":
+        return cmd_run(cfg, args)
+    if args.command == "test-telegram":
+        return cmd_test_telegram(cfg, args)
+    if args.command == "list":
+        return cmd_list(cfg, args)
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,72 @@
+from __future__ import annotations
+
+import configparser
+from dataclasses import dataclass, field
+from pathlib import Path
+
+
+@dataclass
+class SearchProfile:
+    name: str
+    keywords: str
+    category_id: str = ""
+    price_min: float | None = None
+    price_max: float | None = None
+    exclude_keywords: list[str] = field(default_factory=list)
+    bundesland: str = ""
+
+
+@dataclass
+class Config:
+    telegram_token: str = ""
+    telegram_chat_id: str = ""
+    min_interval_seconds: int = 180
+    db_path: str = "dealbot.db"
+    profiles: list[SearchProfile] = field(default_factory=list)
+
+
+def _parse_optional_float(raw: str) -> float | None:
+    raw = (raw or "").strip().replace(",", ".")
+    if not raw:
+        return None
+    return float(raw)
+
+
+def _parse_keyword_list(raw: str) -> list[str]:
+    return [part.strip().lower() for part in (raw or "").split(",") if part.strip()]
+
+
+def load_config(path: str | Path) -> Config:
+    path = Path(path)
+    if not path.is_file():
+        raise FileNotFoundError(
+            f"config.ini nicht gefunden: {path} "
+            "(bitte config.ini.example nach config.ini kopieren und ausfüllen)"
+        )
+    parser = configparser.ConfigParser()
+    parser.read(path, encoding="utf-8")
+
+    cfg = Config()
+    defaults = parser.defaults()
+    cfg.telegram_token = defaults.get("telegram_bot_token", "").strip()
+    cfg.telegram_chat_id = defaults.get("telegram_chat_id", "").strip()
+    cfg.min_interval_seconds = int(defaults.get("min_interval_seconds", "180").strip() or 180)
+    cfg.db_path = defaults.get("db_path", "dealbot.db").strip() or "dealbot.db"
+
+    for section in parser.sections():
+        if not section.lower().startswith("search:"):
+            continue
+        opts = parser[section]
+        name = section.split(":", 1)[1].strip()
+        profile = SearchProfile(
+            name=name,
+            keywords=opts.get("keywords", "").strip(),
+            category_id=opts.get("category_id", "").strip(),
+            price_min=_parse_optional_float(opts.get("price_min", "")),
+            price_max=_parse_optional_float(opts.get("price_max", "")),
+            exclude_keywords=_parse_keyword_list(opts.get("exclude_keywords", "")),
+            bundesland=opts.get("bundesland", "").strip(),
+        )
+        if profile.keywords:
+            cfg.profiles.append(profile)
+    return cfg
