@@ -65,7 +65,7 @@ class MonitorThread(threading.Thread):
                                    between_profiles=lambda: self._sleep_jitter(), warnings=warnings,
                                    progress_cb=lambda p, d, t: self.out_queue.put(
                                        ("log", f"Profil {p}: Warm-up läuft... {d}/{t}")),
-                                   paged_search_fn=lambda p, cb: search_ads_paged(p, progress=cb))
+                                   paged_search_fn=lambda p, cb, m: search_ads_paged(p, max_ads=m, progress=cb))
                 for warning in warnings:
                     self.out_queue.put(("log", f"⚠️ {warning}"))
                 for profile_name, hits in results.items():

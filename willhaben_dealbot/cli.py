@@ -84,7 +84,7 @@ def cmd_run(cfg, args) -> int:
         results = run_once(cfg, conn, search_ads, notifier=notifier, between_profiles=between,
                            warnings=warnings,
                            progress_cb=lambda p, d, t: log.info("Profil %s: Warm-up läuft... %d/%d", p, d, t),
-                           paged_search_fn=lambda p, cb: search_ads_paged(p, progress=cb))
+                           paged_search_fn=lambda p, cb, m: search_ads_paged(p, max_ads=m, progress=cb))
         for warning in warnings:
             log.warning("⚠️ %s", warning)
         for profile_name, hits in results.items():

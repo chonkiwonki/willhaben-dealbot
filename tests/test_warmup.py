@@ -74,6 +74,20 @@ def test_example_profiles_import():
     assert profiles["lego_technic"].deal_threshold_percent == 40.0
 
 
+def test_paged_search_fn_called_with_three_args(conn, cfg, make_ad, now):
+    calls = []
+
+    def paged(p, cb, m):
+        calls.append((p.name, m))
+        cb(2, m)
+        return [make_ad("1", price=100.0), make_ad("2", price=200.0)]
+
+    warnings = []
+    monitor.run_once(cfg, conn, lambda p: [], now=now, warnings=warnings, paged_search_fn=paged)
+    assert calls == [("iphone", monitor.WARMUP_MAX_ADS)]
+    assert db_module.get_price_stat(conn, "iphone")["median"] == 150.0
+
+
 def test_setup_dialog_defaults_and_build():
     examples = load_example_profiles()
     selected = default_setup_selection(examples)
