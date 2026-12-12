@@ -701,12 +701,14 @@ class DealbotApp(ctk.CTk if ctk else object):
         if self.thread and self.thread.is_alive():
             self.thread.stop()
             self.start_btn.configure(text="▶ Start")
+            self._set_status("● stoppt …", "#ffcc66")  # Thread meldet danach selbst "gestoppt"
             self._log("Monitoring wird beendet ...")
             return
         self.thread = MonitorThread(self.cfg, self._resolve_db_path(),
                                     self.out_queue, self.notifier)
         self.thread.start()
         self.start_btn.configure(text="⏹ Stop")
+        self._set_status("● läuft", "#30d158")
         self._log("Monitoring gestartet.")
 
     def _full_reset(self):
@@ -891,6 +893,9 @@ class DealbotApp(ctk.CTk if ctk else object):
         finally:
             self.after(200, self._poll_queue)  # Schleife stoppt nie wegen Einzelfehlern
 
+    def _set_status(self, text, color):
+        self.status_label.configure(text=text, text_color=color)
+
     def _handle_queue_message(self, kind, payload):
         if kind == "hit":
             self._add_deal_row(payload)
@@ -900,9 +905,8 @@ class DealbotApp(ctk.CTk if ctk else object):
             self._log(payload)
         elif kind == "status":
             running = payload == "läuft"
-            self.status_label.configure(
-                text="● läuft" if running else "● gestoppt",
-                text_color="#30d158" if running else "#ff5f57")
+            self._set_status("● läuft" if running else "● gestoppt",
+                             "#30d158" if running else "#ff5f57")
         elif kind == "next":
             self.countdown = int(payload)
         elif kind == "ampel":
@@ -913,6 +917,9 @@ class DealbotApp(ctk.CTk if ctk else object):
             self._quit_from_tray()
 
     def _tick_countdown(self):
+        if self.thread and not self.thread.is_alive() and "läuft" in self.status_label.cget("text"):
+            self._set_status("● gestoppt", "#ff5f57")
+            self.start_btn.configure(text="▶ Start")
         if self.thread and self.thread.is_alive() and self.countdown > 0:
             self.countdown -= 1
             self.next_label.configure(text=f"nächste Abfrage in {self.countdown} s")
