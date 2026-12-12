@@ -5,6 +5,7 @@
 ;   ntfy_topic            ntfy.sh Topic für Push-Benachrichtigungen
 ;                         (z. B. willhaben-dana-x7k2p; leer = Kanal aus, nur Toast)
 ;   sound_enabled         Akustik-Alert bei Deals: ja/nein (Standard ja)
+;   notify_enabled        Toast/ntfy-Push bei Deals: ja/nein (Standard ja; Deal-Liste zeigt sowieso alle)
 ;   sound_volume          Lautstärke des Akustik-Alerts in % (0-100, Standard 80)
 ;   min_interval_seconds  Mindestabstand zwischen zwei Suchen desselben Profils
 ;                         in Sekunden (Standard 60)
@@ -29,6 +30,7 @@
 [DEFAULT]
 ntfy_topic =
 sound_enabled = ja
+notify_enabled = ja
 sound_volume = 80
 min_interval_seconds = 60
 db_path = data/dealbot.db

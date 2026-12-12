@@ -71,6 +71,7 @@ class SearchProfile:
 @dataclass
 class Config:
     ntfy_topic: str = ""
+    notify_enabled: bool = True
     sound_enabled: bool = True
     sound_volume: int = 80
     min_interval_seconds: int = 60
@@ -119,6 +120,7 @@ def load_config(path: str | Path) -> Config:
     cfg = Config()
     defaults = parser.defaults()
     cfg.ntfy_topic = defaults.get("ntfy_topic", "").strip()
+    cfg.notify_enabled = _parse_bool(defaults.get("notify_enabled", ""), True)
     cfg.sound_enabled = _parse_bool(defaults.get("sound_enabled", ""), True)
     try:
         cfg.sound_volume = int((defaults.get("sound_volume", "") or "80").strip() or 80)
@@ -158,6 +160,7 @@ def save_config(cfg: Config, path: str | Path) -> None:
     parser = configparser.ConfigParser()
     parser["DEFAULT"] = {
         "ntfy_topic": cfg.ntfy_topic,
+        "notify_enabled": "ja" if cfg.notify_enabled else "nein",
         "sound_enabled": "ja" if cfg.sound_enabled else "nein",
         "sound_volume": str(cfg.sound_volume),
         "min_interval_seconds": str(cfg.min_interval_seconds),

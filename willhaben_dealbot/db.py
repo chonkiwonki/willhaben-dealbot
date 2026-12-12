@@ -13,7 +13,9 @@ CREATE TABLE IF NOT EXISTS ads (
     last_price REAL,
     first_seen TEXT NOT NULL,
     last_seen TEXT NOT NULL,
-    last_alert TEXT
+    last_alert TEXT,
+    bundesland TEXT,
+    paylivery INTEGER
 );
 CREATE TABLE IF NOT EXISTS price_stats (
     profile TEXT NOT NULL,
@@ -50,7 +52,7 @@ CREATE INDEX IF NOT EXISTS idx_price_stats_profile ON price_stats(profile, updat
 CREATE INDEX IF NOT EXISTS idx_feedback_ad ON deal_feedback(ad_id);
 """
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 CLEANUP_DAYS = 90
 
 
@@ -107,8 +109,13 @@ def connect(path: str) -> sqlite3.Connection:
     conn.execute("PRAGMA busy_timeout = 30000")
     conn.execute("PRAGMA journal_mode = WAL")
     columns = [row["name"] for row in conn.execute("PRAGMA table_info(ads)").fetchall()]
-    if columns and "last_alert" not in columns:
-        conn.execute("ALTER TABLE ads ADD COLUMN last_alert TEXT")
+    if columns:
+        if "last_alert" not in columns:
+            conn.execute("ALTER TABLE ads ADD COLUMN last_alert TEXT")
+        if "bundesland" not in columns:
+            conn.execute("ALTER TABLE ads ADD COLUMN bundesland TEXT")
+        if "paylivery" not in columns:
+            conn.execute("ALTER TABLE ads ADD COLUMN paylivery INTEGER")
     row = conn.execute(
         "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'price_stats'"
     ).fetchone()
@@ -134,9 +141,10 @@ def insert_ad(conn: sqlite3.Connection, ad, profile: str, now: datetime, commit:
     now_iso = now.isoformat()
     created_iso = ad.created.isoformat() if ad.created else None
     conn.execute(
-        "INSERT OR IGNORE INTO ads (ad_id, profile, title, price, created, last_price, first_seen, last_seen)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-        (ad.ad_id, profile, ad.title, ad.price, created_iso, ad.price, now_iso, now_iso),
+        "INSERT OR IGNORE INTO ads (ad_id, profile, title, price, created, last_price, first_seen,"
+        " last_seen, bundesland, paylivery) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (ad.ad_id, profile, ad.title, ad.price, created_iso, ad.price, now_iso, now_iso,
+         getattr(ad, "bundesland", "") or "", 1 if getattr(ad, "paylivery", False) else 0),
     )
     if commit:
         conn.commit()

@@ -192,8 +192,9 @@ class DealbotApp(ctk.CTk if ctk else object):
             except ValueError:
                 self.ntfy = None
         self.toast = WindowsToastNotifier(sound=self.cfg.sound_enabled)
-        notifiers.append(self.toast)
-        self.notifier = MultiNotifier(notifiers)
+        if self.cfg.notify_enabled:
+            notifiers.append(self.toast)
+        self.notifier = MultiNotifier(notifiers) if (notifiers and self.cfg.notify_enabled) else None
         self.acoustic = AcousticAlert(enabled=self.cfg.sound_enabled, volume=self.cfg.sound_volume)
         self._build_widgets()
         self._poll_queue()
@@ -276,6 +277,10 @@ class DealbotApp(ctk.CTk if ctk else object):
     def _build_settings_tab(self):
         ctk.CTkLabel(self.tab_settings, text="Einstellungen & Diagnose",
                      font=ctk.CTkFont(size=16, weight="bold")).pack(anchor="w", padx=14, pady=(14, 10))
+        self.notify_var = ctk.BooleanVar(value=self.cfg.notify_enabled)
+        ctk.CTkCheckBox(self.tab_settings, text="\U0001f514 Toast/ntfy-Benachrichtigungen bei Deals (Liste zeigt alle Deals sowieso)",
+                        variable=self.notify_var, command=self._save_settings,
+                        font=self.base_font).pack(anchor="w", padx=16, pady=6)
         self.sound_var = ctk.BooleanVar(value=self.cfg.sound_enabled)
         ctk.CTkCheckBox(self.tab_settings, text="🔊 Akustik-Alert bei Deals (Windows-Systemsound)",
                         variable=self.sound_var, command=self._save_settings,
@@ -348,10 +353,12 @@ class DealbotApp(ctk.CTk if ctk else object):
         table_frame.grid(row=1, column=0, sticky="nsew", padx=8, pady=4)
         table_frame.grid_columnconfigure(0, weight=1)
         table_frame.grid_rowconfigure(0, weight=1)
-        columns = ("zeit", "titel", "profil", "preis", "score", "fb")
+        columns = ("zeit", "titel", "profil", "preis", "score", "bundesland", "paylivery", "fb")
         self.deal_tree = ttk.Treeview(table_frame, columns=columns, show="headings")
-        for col, text, width in [("zeit", "Zeit", 120), ("titel", "Titel", 430), ("profil", "Profil", 100),
-                                 ("preis", "Preis", 90), ("score", "Deal-Score", 90), ("fb", "Feedback", 80)]:
+        for col, text, width in [("zeit", "Zeit", 110), ("titel", "Titel", 380), ("profil", "Profil", 95),
+                                 ("preis", "Preis", 80), ("score", "Deal-Score", 80),
+                                 ("bundesland", "Bundesland", 110), ("paylivery", "PayLivery", 70),
+                                 ("fb", "Feedback", 70)]:
             self.deal_tree.heading(col, text=text, command=lambda c=col: self._sort_deals(c))
             self.deal_tree.column(col, width=width, anchor="w")
         scrollbar = ttk.Scrollbar(table_frame, orient="vertical", command=self.deal_tree.yview)
@@ -392,12 +399,15 @@ class DealbotApp(ctk.CTk if ctk else object):
             "zeit": lambda r: r["zeit"], "titel": lambda r: r["titel"],
             "profil": lambda r: r["profil"], "preis": lambda r: r["preis_val"],
             "score": lambda r: r["score_val"] if r["score_val"] is not None else -1,
+            "bundesland": lambda r: (0 if r["bundesland"] == "Wien" else 1, r["bundesland"]),
+            "paylivery": lambda r: 0 if r["paylivery_val"] else 1,
             "fb": lambda r: r["fb"],
         }[self._sort_col]
         rows.sort(key=key_fn, reverse=self._sort_reverse)
         for r in rows[:500]:
             iid = self.deal_tree.insert("", "end", values=(r["zeit"], r["titel"], r["profil"],
-                                                           r["preis"], r["score"], r["fb"]))
+                                                           r["preis"], r["score"], r["bundesland"],
+                                                           r["paylivery"], r["fb"]))
             self.deal_urls[iid] = r["url"]
             r["iid"] = iid
 
@@ -443,10 +453,11 @@ class DealbotApp(ctk.CTk if ctk else object):
             return
         with open(path, "w", newline="", encoding="utf-8-sig") as fh:
             writer = csv.writer(fh, delimiter=";")
-            writer.writerow(["Zeit", "Titel", "Profil", "Preis", "Deal-Score %", "Feedback", "Kaufpreis", "URL"])
+            writer.writerow(["Zeit", "Titel", "Profil", "Preis", "Deal-Score %", "Bundesland",
+                             "PayLivery", "Feedback", "Kaufpreis", "URL"])
             for r in self._deal_rows:
                 writer.writerow([r["zeit"], r["titel"], r["profil"], r["preis"], r["score"],
-                                 r["fb"], "", r["url"]])
+                                 r["bundesland"], r["paylivery"], r["fb"], "", r["url"]])
         self._log(f"CSV exportiert: {path} ({len(self._deal_rows)} Zeilen)")
 
     def _build_profiles_tab(self):
@@ -535,9 +546,16 @@ class DealbotApp(ctk.CTk if ctk else object):
             self._log(f"{name}-Fehler: {exc}")
 
     def _save_settings(self, _value=None):
+        self.cfg.notify_enabled = bool(self.notify_var.get())
         self.cfg.sound_enabled = bool(self.sound_var.get())
         self.acoustic.enabled = self.cfg.sound_enabled
         self.toast.sound = self.cfg.sound_enabled
+        notifiers = []
+        if self.cfg.ntfy_topic and self.ntfy is not None:
+            notifiers.append(self.ntfy)
+        if self.cfg.notify_enabled:
+            notifiers.append(self.toast)
+        self.notifier = MultiNotifier(notifiers) if notifiers else None
         try:
             save_config(self.cfg, self.config_path)
         except Exception as exc:
@@ -674,6 +692,9 @@ class DealbotApp(ctk.CTk if ctk else object):
             "zeit": zeit, "titel": hit.ad.title, "profil": hit.profile, "preis": preis,
             "preis_val": hit.ad.price if hit.ad.price is not None else -1,
             "score": score, "score_val": hit.deal_score, "fb": "",
+            "bundesland": getattr(hit.ad, "bundesland", "") or "",
+            "paylivery": "\u2713" if getattr(hit.ad, "paylivery", False) else "",
+            "paylivery_val": bool(getattr(hit.ad, "paylivery", False)),
             "url": hit.ad.url, "ad_id": hit.ad.ad_id,
         })
         if len(self._deal_rows) > 2000:

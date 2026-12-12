@@ -50,6 +50,9 @@ class Ad:
     created: datetime | None
     url: str
     description: str = ""
+    bundesland: str = ""      # z. B. "Wien" (Attribut STATE)
+    location: str = ""        # z. B. "Wien, 21. Bezirk, Floridsdorf" (Attribut LOCATION)
+    paylivery: bool = False   # PayLivery-Badge in der Suchseite (ad-paylivery-badge-<id>)
 
 
 class _KeepAliveSession:
@@ -222,7 +225,10 @@ def _parse_ad(entry: dict) -> Ad | None:
     created = parse_created(raw_created)
     url = str(entry.get("url") or entry.get("link") or "") or _ad_page_url(entry, ad_id)
     description = str(entry.get("description") or entry.get("text") or attrs.get("BODY_DYN") or "")
-    return Ad(ad_id=ad_id, title=title, price=price, created=created, url=url, description=description)
+    bundesland = str(attrs.get("STATE") or "").strip()
+    location = str(attrs.get("LOCATION") or "").strip()
+    return Ad(ad_id=ad_id, title=title, price=price, created=created, url=url,
+              description=description, bundesland=bundesland, location=location)
 
 
 def _find_ad_list(node):
@@ -333,8 +339,17 @@ def parse_search_html(html: str) -> list[Ad]:
     entries = _extract_ad_lists_from_html(html)
     if entries is None:
         raise UnexpectedSchemaError("keine Anzeigenliste in der Suchseite gefunden (Struktur geaendert?)")
+    paylivery_ids = _extract_paylivery_ids(html)
     ads = [ad for ad in (_parse_ad(entry) for entry in entries if isinstance(entry, dict)) if ad]
+    for ad in ads:
+        ad.paylivery = ad.ad_id in paylivery_ids
     return ads
+
+
+def _extract_paylivery_ids(html: str) -> set:
+    """PayLivery-Badges in der gerenderten Suchseite: data-testid=\"ad-paylivery-badge-<adId>-paylivery-badge\"."""
+    import re
+    return set(re.findall(r"ad-paylivery-badge-(\d+)-paylivery-badge", html))
 
 
 def search_ads_page(profile, page: int = 1, get_json=None) -> list[Ad]:
