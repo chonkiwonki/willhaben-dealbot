@@ -348,12 +348,11 @@ class DealbotApp(ctk.CTk if ctk else object):
         table_frame.grid(row=1, column=0, sticky="nsew", padx=8, pady=4)
         table_frame.grid_columnconfigure(0, weight=1)
         table_frame.grid_rowconfigure(0, weight=1)
-        columns = ("zeit", "titel", "profil", "preis", "score", "gewinn", "risiko", "bundesland", "paylivery", "fb")
+        columns = ("zeit", "titel", "profil", "preis", "score", "gewinn", "risiko", "fb")
         self.deal_tree = ttk.Treeview(table_frame, columns=columns, show="headings")
         for col, text, width in [("zeit", "Zeit", 100), ("titel", "Titel", 280), ("profil", "Profil", 85),
                                  ("preis", "Preis", 75), ("score", "Score", 60), ("gewinn", "EUR-Gewinn (erw.)", 90),
-                                 ("risiko", "Risiko", 60), ("bundesland", "Bundesland", 95), ("paylivery", "PayLivery", 60),
-                                 ("fb", "Feedback", 60)]:
+                                 ("risiko", "Risiko", 60), ("fb", "Feedback", 60)]:
             self.deal_tree.heading(col, text=text, command=lambda c=col: self._sort_deals(c))
             self.deal_tree.column(col, width=width, anchor="w",
                                   stretch=(col == "titel"))  # Titel dehnt sich proportional
@@ -408,8 +407,6 @@ class DealbotApp(ctk.CTk if ctk else object):
             "score": lambda r: r["score_val"] if r["score_val"] is not None else -1,
             "gewinn": lambda r: r["gewinn_val"] if r["gewinn_val"] is not None else -1e9,
             "risiko": lambda r: r["risiko"],
-            "bundesland": lambda r: (0 if r["bundesland"] == "Wien" else 1, r["bundesland"]),
-            "paylivery": lambda r: 0 if r["paylivery_val"] else 1,
             "fb": lambda r: r["fb"],
         }[self._sort_col]
         rows.sort(key=key_fn, reverse=self._sort_reverse)
@@ -420,8 +417,7 @@ class DealbotApp(ctk.CTk if ctk else object):
             if r["risiko"] >= 2:
                 tags.append("risk")
             iid = self.deal_tree.insert("", "end", values=(r["zeit"], r["titel"], r["profil"],
-                                                           r["preis"], r["score"], r["gewinn"], r["risiko_txt"],
-                                                           r["bundesland"], r["paylivery"], r["fb"]),
+                                                           r["preis"], r["score"], r["gewinn"], r["risiko_txt"], r["fb"]),
                                         tags=tuple(tags) or None)
             self.deal_urls[iid] = r["url"]
             r["iid"] = iid

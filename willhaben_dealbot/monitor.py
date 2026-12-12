@@ -367,7 +367,12 @@ def run_once(cfg, conn, search_fn, notifier=None, now: datetime | None = None,
                     warnings.append(f"Profil {profile.name}: Warm-up abgeschlossen "
                                     f"({len(ads)} Anzeigen nach allen Filtern uebernommen)")
             if ads is None:
-                ads = apply_filters(search_fn(profile), profile, cfg)
+                raw_ads = search_fn(profile)
+                ads = apply_filters(raw_ads, profile, cfg)
+                dropped = len(raw_ads) - len(ads)
+                if warnings is not None and dropped:
+                    warnings.append(f"Profil {profile.name}: Global-Filter hat {dropped}/{len(raw_ads)} "
+                                    f"Anzeigen verworfen (Bundesland/PayLivery)")
         except Exception as exc:
             msg = f"Profil {profile.name}: Abfrage fehlgeschlagen ({exc}) - pausiert fuer 30 Min"
             if warnings is not None:

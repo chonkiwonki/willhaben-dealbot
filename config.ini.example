@@ -5,7 +5,7 @@
 ;   ntfy_topic            ntfy.sh Topic für Push-Benachrichtigungen
 ;                         (z. B. willhaben-dana-x7k2p; leer = Kanal aus, nur Toast)
 ;   sound_enabled         Akustik-Alert bei Deals: ja/nein (Standard ja)
-;   notify_enabled        Toast/ntfy-Push bei Deals: ja/nein (Standard ja; Deal-Liste zeigt sowieso alle)
+;   notify_enabled        Toast/ntfy-Push bei Deals: ja/nein (Standard nein; Deal-Liste zeigt sowieso alle)
 ;   filter_bundesland     Globaler Bundesland-Filter: Alle oder eines der 9 Bundeslaender (Standard Alle)
 ;   filter_paylivery      Globaler PayLivery-Filter: egal / mit / ohne (Standard egal)
 ;   sound_volume          Lautstärke des Akustik-Alerts in % (0-100, Standard 80)
@@ -32,7 +32,7 @@
 [DEFAULT]
 ntfy_topic =
 sound_enabled = ja
-notify_enabled = ja
+notify_enabled = nein
 filter_bundesland = Alle
 filter_paylivery = egal
 ; Netto-Gewinn-Alarm (Ranking in EUR statt Prozent):

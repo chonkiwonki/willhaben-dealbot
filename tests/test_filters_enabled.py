@@ -246,3 +246,20 @@ def test_summary_counts_only_enabled(tmp_path):
     monitor.run_once(cfg, conn, lambda p: [_ad("1")], notifier=N(), now=NOW,
                      paged_search_fn=lambda p, cb, m: [_ad("1")])
     assert captured and "2/3 Profile aktiv" in captured[0]
+
+
+def test_notify_enabled_defaults_to_off(tmp_path):
+    from willhaben_dealbot.config import Config, load_config, save_config
+    assert Config().notify_enabled is False
+    path = tmp_path / "c.ini"
+    path.write_text("[DEFAULT]\nmin_interval_seconds = 60\n\n[search:p1]\nkeywords = iPhone 13\n", encoding="utf-8")
+    assert load_config(path).notify_enabled is False  # fehlendes Feld = aus
+
+
+def test_global_filter_drop_is_logged(tmp_path):
+    conn = _conn(tmp_path)
+    cfg = _cfg(filter_bundesland="Wien")
+    ads = [_ad("1", bundesland="Wien"), _ad("2", bundesland="Tirol"), _ad("3", bundesland="Tirol")]
+    warnings = []
+    monitor.run_once(cfg, conn, lambda p: ads, now=NOW, warnings=warnings)
+    assert any("Global-Filter hat 2/3" in w for w in warnings)

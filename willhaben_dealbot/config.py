@@ -77,7 +77,7 @@ class SearchProfile:
 @dataclass
 class Config:
     ntfy_topic: str = ""
-    notify_enabled: bool = True
+    notify_enabled: bool = False
     filter_bundesland: str = ""
     filter_paylivery: str = "egal"
     resale_negotiation_discount_percent: float = 10.0
@@ -142,7 +142,7 @@ def load_config(path: str | Path) -> Config:
     cfg = Config()
     defaults = parser.defaults()
     cfg.ntfy_topic = defaults.get("ntfy_topic", "").strip()
-    cfg.notify_enabled = _parse_bool(defaults.get("notify_enabled", ""), True)
+    cfg.notify_enabled = _parse_bool(defaults.get("notify_enabled", ""), False)
     cfg.filter_bundesland = defaults.get("filter_bundesland", "").strip()
     pay_mode = defaults.get("filter_paylivery", "egal").strip().lower()
     cfg.filter_paylivery = pay_mode if pay_mode in PAYLIVERY_MODES else "egal"
