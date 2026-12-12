@@ -33,7 +33,7 @@ Die `config.ini` bleibt als **optionale Feinjustierung** (z. B. Kategorie-IDs, D
 
 - Die JSON-Endpunkte der willhaben-Weboberfläche werden abgefragt (Suche mit Keyword, Kategorie, Preisbereich, Bundesland; Anzeigen-Details über `publicapi.willhaben.at`).
 - Der User-Agent kennzeichnet das Tool eindeutig (`willhaben-dealbot/1.0 ...`).
-- Pro Suchprofil **maximal 1 Abfrage alle 3 Minuten** (`min_interval_seconds` in der config.ini). Bei Fehlern wird mit **Exponential-Backoff** automatisch wiederholt (5 s, 10 s, 20 s, ... bis max. 120 s).
+- Pro Suchprofil ein konfigurierbares Mindestintervall zwischen zwei Abfragen (`min_interval_seconds`, Default 60 s + Jitter). Bei Fehlern wird mit **Exponential-Backoff** automatisch wiederholt (5 s, 10 s, 20 s, ... bis max. 120 s).
 - Gesehene Anzeigen werden in einer lokalen **SQLite-Datenbank** gespeichert (ID, Titel, Preis, Erstellt-Datum, zuletzt gesehener Preis).
 - Erkannt werden: (a) neue Anzeigen, (b) Preissenkungen.
 - **Deal-Bewertung:** Pro Suchprofil wird der gleitende Median-Preis aller beobachteten Anzeigen in der Tabelle `price_stats` geführt. Der Deal-Score einer Anzeige ist die Ersparnis gegenüber diesem Median in Prozent. Eine neue Anzeige wird nur gemeldet, wenn der Deal-Score die pro Profil einstellbare Schwelle erreicht (`deal_threshold_percent`, Default 35 %); Preissenkungen werden immer gemeldet. Dieselbe Anzeige löst innerhalb von 24 h keinen Wiederholungsalarm aus.
@@ -64,7 +64,7 @@ Die `config.ini` bleibt als **optionale Feinjustierung** (z. B. Kategorie-IDs, D
 ntfy_topic = willhaben-dana-x7k2p           ; dein ntfy.sh-Topic (leer = Kanal aus)
 sound_enabled = ja                          ; Akustik-Alert bei Deals
 sound_volume = 80                          ; Lautstärke 0-100
-min_interval_seconds = 180                  ; max. 1 Suche alle 3 Minuten
+min_interval_seconds = 60                   ; Mindestabstand zwischen zwei Suchen pro Profil
 db_path = dealbot.db
 
 [search:iphone]
@@ -111,7 +111,7 @@ Die SQLite-Datenbank (`dealbot.db`) wird zwischen den Läufen über den Actions-
 
 ### 4. Dealbot laufen lassen
 
-- Doppelklick auf die exe (oder `python dealbot.py run`) startet die Dauerüberwachung. Alle 3 Minuten wird jedes Suchprofil einmal abgefragt. Beenden mit `Strg+C` im Konsolenfenster.
+- Doppelklick auf die exe (oder `python dealbot.py run`) startet die Dauerüberwachung. Im konfigurierten Intervall (Default 60 s + Jitter) wird jedes Suchprofil abgefragt. Beenden mit `Strg+C` im Konsolenfenster.
 - Einmalig testen: `python dealbot.py run --once` bzw. `willhaben-dealbot.exe run --once`.
 - Übersicht aller gespeicherten Anzeigen: `python dealbot.py list`.
 
@@ -135,7 +135,7 @@ SQLite-Datei `dealbot.db` im Programmordner:
 - `ads`: Anzeigen-ID, Profil, Titel, aktueller Preis, Erstellt-Datum, zuletzt gesehener Preis, Zeitpunkt des letzten Alarms, Zeitpunkte
 - `price_stats`: gleitender Median-Preis und Anzahl der berücksichtigten Anzeigen pro Suchprofil
 - `events`: Protokoll aller Treffer (neu / Preissenkung)
-- `state`: letzter Lauf pro Suchprofil (für das 3-Minuten-Limit)
+- `state`: letzter Lauf pro Suchprofil (für das Intervall-Limit)
 
 ## Tests entwickeln
 
@@ -159,5 +159,5 @@ Alle 70 Tests laufen mit gemockten API-Antworten – es wird kein echtes Netzwer
 ## Hinweise
 
 - Das Tool nutzt die öffentlichen JSON-Endpunkte der willhaben-Weboberfläche. Die genauen Endpunkt-Adressen und Parameter stehen als Konstanten oben in `willhaben_dealbot/api.py` und können bei Änderungen durch willhaben dort angepasst werden.
-- Bitte die Nutzungsbedingungen von willhaben.at beachten; durch das 3-Minuten-Limit, Backoff und Jitter wird die Seite geschont.
+- Bitte die Nutzungsbedingungen von willhaben.at beachten; durch das Intervall-Limit, Backoff und Jitter wird die Seite geschont.
 - Das ntfy-Topic ist ein Geheimnis (darüber kann jeder pushen/lesen) – nicht committen, lokal in der `config.ini` lassen bzw. im Cron-Modus als Secret `NTFY_TOPIC`. Im Cron-Modus das Repo **privat** lassen.

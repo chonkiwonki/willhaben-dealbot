@@ -102,5 +102,5 @@ def test_profile_without_keywords_is_skipped(tmp_path):
     path.write_text("[DEFAULT]\n\n[search:leer]\nkeywords =\n", encoding="utf-8")
     cfg = load_config(path)
     assert cfg.profiles == []
-    assert cfg.min_interval_seconds == 180
+    assert cfg.min_interval_seconds == 60
     assert cfg.default_exclude_keywords == ["defekt", "ersatzteil", "tausch", "bastler"]

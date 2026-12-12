@@ -270,17 +270,27 @@ def search_ads(profile, get_json=None) -> list[Ad]:
     return search_ads_page(profile, page=1, get_json=get_json)
 
 
-def search_ads_paged(profile, max_ads: int = 300, get_json=None, progress=None) -> list[Ad]:
+def search_ads_paged(profile, max_ads: int = 300, get_json=None, progress=None,
+                     max_workers: int = 3) -> list[Ad]:
+    """Seiten parallel laden (default 3 Worker), bis max_ads erreicht oder eine Seite leer ist."""
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+    max_pages = (max_ads + ROWS_PER_PAGE - 1) // ROWS_PER_PAGE
     ads: list[Ad] = []
-    page = 1
-    while len(ads) < max_ads:
-        batch = search_ads_page(profile, page=page, get_json=get_json)
-        if not batch:
-            break
-        ads.extend(batch)
-        page += 1
-        if progress is not None:
-            progress(min(len(ads), max_ads), max_ads)
+    done = 0
+    with ThreadPoolExecutor(max_workers=max_workers) as pool:
+        futures = {pool.submit(search_ads_page, profile, page, get_json): page
+                   for page in range(1, max_pages + 1)}
+        for future in as_completed(futures):
+            batch = future.result()
+            if batch:
+                ads.extend(batch)
+            done += 1
+            if progress is not None:
+                progress(min(len(ads), max_ads), max_ads)
+            if not batch and done >= 1:
+                for f in futures:
+                    f.cancel()
+                break
     return ads[:max_ads]
 
 

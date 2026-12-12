@@ -156,6 +156,19 @@ def test_search_ads_page_falls_back_to_html(profile, monkeypatch):
     assert ads and ads[0].ad_id == "9" and ads[0].title == "via HTML"
 
 
+def test_search_ads_paged_parallel_and_capped(profile, monkeypatch):
+    def page_fn(p, page, get_json=None):
+        if page > 3:
+            return []
+        return [api.Ad(ad_id=str(page * 100 + i), title=f"a{page}-{i}", price=float(i),
+                       created=None, url="u") for i in range(50)]
+    monkeypatch.setattr(api, "search_ads_page", page_fn)
+    progress = []
+    ads = api.search_ads_paged(profile, max_ads=120, progress=lambda d, t: progress.append(d))
+    assert len(ads) == 120
+    assert progress[-1] == 120
+
+
 def test_search_ads_page_all_endpoints_fail_shows_paths(profile, monkeypatch):
     monkeypatch.setattr(api.time, "sleep", lambda s: None)
     monkeypatch.setattr(api, "http_get_text",

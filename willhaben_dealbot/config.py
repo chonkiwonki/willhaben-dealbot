@@ -47,7 +47,7 @@ class Config:
     ntfy_topic: str = ""
     sound_enabled: bool = True
     sound_volume: int = 80
-    min_interval_seconds: int = 180
+    min_interval_seconds: int = 60
     db_path: str = "dealbot.db"
     default_exclude_keywords: list[str] = field(default_factory=lambda: list(BUILTIN_EXCLUDE_KEYWORDS))
     profiles: list[SearchProfile] = field(default_factory=list)
@@ -101,7 +101,7 @@ def load_config(path: str | Path) -> Config:
         cfg.sound_volume = int((defaults.get("sound_volume", "") or "80").strip() or 80)
     except ValueError:
         cfg.sound_volume = 80
-    cfg.min_interval_seconds = int(defaults.get("min_interval_seconds", "180").strip() or 180)
+    cfg.min_interval_seconds = int(defaults.get("min_interval_seconds", "60").strip() or 60)
     cfg.db_path = defaults.get("db_path", "dealbot.db").strip() or "dealbot.db"
     raw_excludes = defaults.get("default_exclude_keywords", "").strip()
     if raw_excludes:
