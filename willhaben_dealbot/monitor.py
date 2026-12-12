@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
 from . import db as db_module
-from .api import Ad, ApiError, search_ads_paged
+from .api import Ad, ApiError
 
 ALERT_COOLDOWN_SECONDS = 24 * 3600
 SILENT_FAILURE_SECONDS = 2 * 3600

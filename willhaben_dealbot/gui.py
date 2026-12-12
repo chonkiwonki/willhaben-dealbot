@@ -12,11 +12,10 @@ from .api import search_ads, search_ads_paged
 from .config import (BUNDESLAENDER, PAYLIVERY_MODES, PROGRAM_DIR, Config, SearchProfile,
                      bundled_file, load_config, resolve_data_dir, save_config,
                      seed_config_from_example)
+from .cli import setup_logging
 from .monitor import calibration_hint, run_once
 from .notify import (ICON_PATH, AcousticAlert, MultiNotifier, NtfyNotifier,
-                     WindowsToastNotifier, flash_window)
-from .cli import setup_logging
-from .notify import vienna_now
+                     WindowsToastNotifier, flash_window, vienna_now)
 from .selftest import ampel, run_selftest
 
 try:
@@ -52,6 +51,15 @@ class QueueNotifier:
         if self.notifier is not None:
             try:
                 return self.notifier.notify(hit)
+            except Exception as exc:
+                self.out_queue.put(("log", f"Benachrichtigungs-Fehler: {exc}"))
+        return False
+
+    def send_message(self, text: str) -> bool:
+        self.out_queue.put(("log", text))
+        if self.notifier is not None and hasattr(self.notifier, "send_message"):
+            try:
+                return bool(self.notifier.send_message(text))
             except Exception as exc:
                 self.out_queue.put(("log", f"Benachrichtigungs-Fehler: {exc}"))
         return False

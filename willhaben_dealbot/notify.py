@@ -1,15 +1,11 @@
 from __future__ import annotations
 
-import json
 import math
 import struct
-import tempfile
 import urllib.error
 import urllib.request
 import webbrowser
-import zlib
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 
 from .config import bundled_file
 

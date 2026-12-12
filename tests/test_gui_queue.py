@@ -72,3 +72,27 @@ def test_monitor_thread_queues_every_hit(monkeypatch, gui_module):
             break
     assert kinds.count("hit") == 3
     assert kinds.count("status") == 2  # läuft + gestoppt
+
+
+def test_queue_notifier_send_message_reaches_gui_log_and_real_notifier(gui_module):
+    q = queue.Queue()
+
+    class Real:
+        def __init__(self):
+            self.sent = []
+
+        def send_message(self, text):
+            self.sent.append(text)
+            return True
+
+    real = Real()
+    notifier = gui_module.QueueNotifier(q, real)
+    assert notifier.send_message("✅ 3/8 Profile aktiv") is True
+    assert real.sent == ["✅ 3/8 Profile aktiv"]
+    kinds = []
+    while True:
+        try:
+            kinds.append(q.get_nowait())
+        except queue.Empty:
+            break
+    assert ("log", "✅ 3/8 Profile aktiv") in kinds

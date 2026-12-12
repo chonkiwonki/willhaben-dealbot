@@ -126,7 +126,10 @@ def cmd_run(cfg, args) -> int:
 def cmd_test_notify(cfg, args) -> int:
     notifier = _make_notifier(cfg)
     if notifier is None:
-        log.error("Kein Kanal konfiguriert (ntfy_topic in config.ini).")
+        if not cfg.notify_enabled:
+            log.error("Benachrichtigungen sind aus (notify_enabled = nein in config.ini).")
+        else:
+            log.error("Kein Kanal konfiguriert (ntfy_topic in config.ini).")
         return 2
     ok = notifier.send_message("✅ willhaben-dealbot: Benachrichtigungs-Test OK!")
     log.info("Testnachricht gesendet: %s", "OK" if ok else "FEHLER")
