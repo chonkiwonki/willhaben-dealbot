@@ -6,8 +6,8 @@ _URL_RE = re.compile(r"https?://\S+")
 
 
 def clean_detail(text: str) -> str:
-    """Lange URLs in Fehlertexten kürzen, damit die Ampelzeile im GUI lesbar bleibt."""
-    return _URL_RE.sub(lambda m: m.group(0).split("?")[0].rsplit("/", 1)[0], str(text))
+    """Query-Parameter aus URLs in Fehlertexten entfernen, Pfad bleibt sichtbar."""
+    return _URL_RE.sub(lambda m: m.group(0).split("?")[0], str(text))
 
 
 def run_selftest(cfg, api_check=None) -> dict[str, tuple[bool, str]]:

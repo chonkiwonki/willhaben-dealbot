@@ -33,10 +33,11 @@ class UnexpectedSchemaError(ApiError):
 
 
 def short_url(url: str) -> str:
-    """URL auf 'https://host' kürzen, damit Fehlermeldungen in GUI/Log nicht ausufern."""
+    """URL auf 'https://host/pfad' kürzen (ohne Query-Parameter) - kompakt, aber aussagekräftig."""
     try:
         parts = urllib.parse.urlsplit(url)
-        return f"{parts.scheme}://{parts.netloc}"
+        path = parts.path.rstrip("/")
+        return f"{parts.scheme}://{parts.netloc}{path}"
     except ValueError:
         return "<url>"
 

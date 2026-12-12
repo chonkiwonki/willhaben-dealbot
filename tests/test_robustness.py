@@ -52,10 +52,10 @@ def test_urls_shortened_in_error_messages():
     from willhaben_dealbot.api import short_url
     from willhaben_dealbot.selftest import clean_detail
     url = "https://www.willhaben.at/iapi/search?keywords=iPhone+14&priceMax=450"
-    assert short_url(url) == "https://www.willhaben.at"
+    assert short_url(url) == "https://www.willhaben.at/iapi/search"
     detail = clean_detail(f"API-Fehler: HTTP 403 ({url})")
     assert "keywords" not in detail and "iPhone" not in detail
-    assert "willhaben.at" in detail
+    assert "willhaben.at/iapi/search" in detail
 
 
 def test_program_dir_and_bundled_example_config():

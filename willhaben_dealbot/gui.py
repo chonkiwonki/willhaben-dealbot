@@ -370,10 +370,8 @@ class DealbotApp(ctk.CTk if ctk else object):
         def work():
             def api_check():
                 if self.cfg.profiles:
-                    from .api import SEARCH_URL, build_search_params, http_get_json
-                    params = build_search_params(self.cfg.profiles[0])
-                    params["rowsPerPage"] = 1
-                    http_get_json(SEARCH_URL, params=params, timeout=15)
+                    from .api import search_ads_page
+                    search_ads_page(self.cfg.profiles[0], page=1)
             results = run_selftest(self.cfg, api_check=api_check)
             self.out_queue.put(("ampel", ampel(results)))
         threading.Thread(target=work, daemon=True).start()
