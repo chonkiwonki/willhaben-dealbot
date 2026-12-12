@@ -217,24 +217,66 @@ def http_get_text(url: str, params: dict | None = None, timeout: int = DEFAULT_T
         raise ApiError(f"Netzwerkfehler ({short_url(url)}): {exc.reason}") from exc
 
 
-_NEXT_DATA_RE = None
+def _extract_bracketed_json(text: str, start: int) -> str | None:
+    """Ab Position start (bei '[') per Klammer-Scan (string-aware) das JSON-Array ausschneiden."""
+    depth = 0
+    in_string = False
+    escaped = False
+    for i in range(start, len(text)):
+        ch = text[i]
+        if in_string:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_string = False
+            continue
+        if ch == '"':
+            in_string = True
+        elif ch == "[":
+            depth += 1
+        elif ch == "]":
+            depth -= 1
+            if depth == 0:
+                return text[start:i + 1]
+    return None
+
+
+def _extract_ad_lists_from_html(html: str):
+    """Sucht Anzeigenlisten direkt im HTML: __NEXT_DATA__ (alt) oder next_f-Chunks / rohe JSON-Felder."""
+    import re
+    next_data = re.search(r'<script[^>]+id=["\']__NEXT_DATA__["\'][^>]*>(.*?)</script>', html, re.DOTALL)
+    if next_data:
+        try:
+            data = json.loads(next_data.group(1))
+            entries = _find_ad_list(data)
+            if entries is not None:
+                return entries
+        except json.JSONDecodeError:
+            pass
+    for key in LIST_KEYS:
+        pattern = re.compile(r'"' + re.escape(key) + r'"\s*:\s*\[')
+        for match in pattern.finditer(html):
+            raw = _extract_bracketed_json(html, match.end() - 1)
+            if raw is None:
+                continue
+            try:
+                value = json.loads(raw)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(value, list) and value and all(isinstance(v, dict) for v in value):
+                return value
+    return None
 
 
 def parse_search_html(html: str) -> list[Ad]:
-    """Extrahiert die Anzeigenliste aus der __NEXT_DATA__-JSON der öffentlichen Suchseite."""
-    global _NEXT_DATA_RE
-    if _NEXT_DATA_RE is None:
-        import re
-        _NEXT_DATA_RE = re.compile(
-            r'<script[^>]+id=["\']__NEXT_DATA__["\'][^>]*>(.*?)</script>', re.DOTALL)
-    match = _NEXT_DATA_RE.search(html)
-    if not match:
-        raise UnexpectedSchemaError("kein __NEXT_DATA__ in der Suchseite gefunden")
-    try:
-        data = json.loads(match.group(1))
-    except json.JSONDecodeError as exc:
-        raise UnexpectedSchemaError(f"__NEXT_DATA__ ist kein gültiges JSON: {exc}") from exc
-    return parse_search_response(data)
+    """Extrahiert die Anzeigenliste aus der öffentlichen Suchseite (HTML)."""
+    entries = _extract_ad_lists_from_html(html)
+    if entries is None:
+        raise UnexpectedSchemaError("keine Anzeigenliste in der Suchseite gefunden (Struktur geaendert?)")
+    ads = [ad for ad in (_parse_ad(entry) for entry in entries if isinstance(entry, dict)) if ad]
+    return ads
 
 
 def search_ads_page(profile, page: int = 1, get_json=None) -> list[Ad]:

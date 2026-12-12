@@ -143,6 +143,22 @@ def test_parse_search_html_without_next_data_raises():
         api.parse_search_html("<html><body>404</body></html>")
 
 
+def test_parse_search_html_next_f_chunks():
+    import json
+    ads_json = json.dumps([{"id": 777, "title": "PS5 next_f", "price": 449.0}])
+    html = ('<html><script>self.__next_f=self.__next_f||[];'
+            f'self.__next_f.push([1,"adsListAd":{ads_json} more"])</script></html>')
+    ads = api.parse_search_html(html)
+    assert len(ads) == 1 and ads[0].ad_id == "777" and ads[0].price == 449.0
+
+
+def test_extract_bracketed_json_strings_with_brackets():
+    import json
+    text = '"adsListAd":[{"id":1,"title":"a]b \\"x\\" c"}] trailing'
+    raw = api._extract_bracketed_json(text, text.index("["))
+    assert json.loads(raw) == [{"id": 1, "title": 'a]b "x" c'}]
+
+
 def test_search_ads_page_falls_back_to_html(profile, monkeypatch):
     import json as _json
     html_payload = {"adsListAd": [{"id": 9, "title": "via HTML", "price": 5.0}]}
