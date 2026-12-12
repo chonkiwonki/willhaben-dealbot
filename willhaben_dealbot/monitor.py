@@ -358,7 +358,14 @@ def run_once(cfg, conn, search_fn, notifier=None, now: datetime | None = None,
             ads = None
             if needs_warmup(conn, profile.name):
                 raw_paged = paged_search_fn or (lambda p, cb, m: [a for pg in [search_fn(p)] for a in pg])
-                paged = lambda p, cb, m: apply_filters(raw_paged(p, cb, m), p, cfg)
+
+                def paged(p, cb, m):
+                    raw = raw_paged(p, cb, m)
+                    out = apply_filters(raw, p, cfg)
+                    if warnings is not None and len(out) < len(raw):
+                        warnings.append(f"Profil {p.name}: Global-Filter hat {len(raw) - len(out)}/{len(raw)} "
+                                        f"Warm-up-Anzeigen verworfen (Bundesland/PayLivery)")
+                    return out
                 if progress_cb is not None:
                     progress_cb(profile.name, 0, WARMUP_MAX_ADS)
                 _median, ads = warmup_profile(conn, profile, now, paged, progress_cb)
