@@ -178,7 +178,7 @@ def test_alerts_capped_per_run(conn, cfg, make_ad, now):
             sent.append(hit)
 
     # 8 Deals auf einmal, Schwelle 0 -> alle relevant, nur Top 5 nach Score gemeldet
-    cfg.profiles[0].deal_threshold_percent = 0.0
+    cfg.profiles[0].deal_threshold_percent = -100.0
     ads = [make_ad(str(i), price=100.0 + i) for i in range(8)]
     monitor.db_module.insert_price_stat(conn, "iphone", 1000.0, 8, now)
     warnings = []
