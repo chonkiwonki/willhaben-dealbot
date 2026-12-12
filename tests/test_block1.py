@@ -73,15 +73,15 @@ def test_warmup_parallel_failure_falls_back_to_sequential(cfg, monkeypatch):
 
     def flaky_page(p, page, get_json=None):
         calls["n"] += 1
-        if calls["n"] <= 2:  # parallele Runde (2 Seiten) komplett kaputt
+        if calls["n"] <= 3:  # parallele Runde (3 Seiten bei 100/Seite) komplett kaputt
             raise api.ApiError("HTTP 500")
         return [api.Ad(ad_id=f"{page}-{i}", title="ok", price=10.0, created=None, url="u")
-                for i in range(50)]
+                for i in range(100)]
 
     monkeypatch.setattr(api, "search_ads_page", flaky_page)
-    ads = api.search_ads_paged(cfg.profiles[0], max_ads=100, max_workers=3)
-    assert len(ads) == 100  # sequenzieller Nachlauf hat geliefert
-    assert calls["n"] > 2
+    ads = api.search_ads_paged(cfg.profiles[0], max_ads=300, max_workers=3)
+    assert len(ads) == 300  # sequenzieller Nachlauf hat geliefert
+    assert calls["n"] > 3
 
 
 def test_warmup_all_pages_fail_raises(conn, cfg, now):

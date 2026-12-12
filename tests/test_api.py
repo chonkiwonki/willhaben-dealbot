@@ -198,7 +198,7 @@ def test_search_ads_paged_parallel_and_capped(profile, monkeypatch):
         if page > 3:
             return []
         return [api.Ad(ad_id=str(page * 100 + i), title=f"a{page}-{i}", price=float(i),
-                       created=None, url="u") for i in range(50)]
+                       created=None, url="u") for i in range(100)]  # ROWS_PER_PAGE = 100
     monkeypatch.setattr(api, "search_ads_page", page_fn)
     progress = []
     ads = api.search_ads_paged(profile, max_ads=120, progress=lambda d, t: progress.append(d))

@@ -18,7 +18,7 @@ DEFAULT_TIMEOUT = 30
 MAX_RETRIES = 2  # => maximal 3 Versuche, dann Profil pausieren
 BACKOFF_BASE_SECONDS = 5
 BACKOFF_MAX_SECONDS = 120
-ROWS_PER_PAGE = 50
+ROWS_PER_PAGE = 100
 
 LIST_KEYS = ("adsListAd", "advertSummary", "ads", "results", "searchResult", "items")
 NO_PRICE_MARKERS = ("vb", "auf anfrage", "anfrage", "zu verschenken", "gratis", "tauschen", "kein preis")

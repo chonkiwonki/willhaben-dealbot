@@ -189,6 +189,10 @@ class DealbotApp(ctk.CTk if ctk else object):
         self.next_label = ctk.CTkLabel(status_box, text="", font=ctk.CTkFont(size=11),
                                        text_color="#999999")
         self.next_label.pack(anchor="w")
+        ctk.CTkButton(header, text="↺ Reset", width=90, height=38, corner_radius=10,
+                      fg_color="transparent", hover_color="#3a3a3a",
+                      text_color="#ff5f57", font=ctk.CTkFont(size=13),
+                      command=self._full_reset).pack(side="right")
 
         self.content = ctk.CTkFrame(self, corner_radius=12)
         self.content.grid(row=1, column=1, sticky="nsew", padx=16, pady=8)
@@ -338,10 +342,10 @@ class DealbotApp(ctk.CTk if ctk else object):
         self.filter_search_entry.bind("<Return>", lambda _: self._render_deals())
         ctk.CTkButton(filter_bar, text="📄 CSV exportieren", height=28, corner_radius=8,
                       command=self.export_csv).pack(side="right", padx=4)
-        self.active_filter_label = ctk.CTkLabel(filter_bar, text="", font=self.base_font,
+        self.active_filter_label = ctk.CTkLabel(filter_bar, text="", font=ctk.CTkFont(size=11),
                                                 text_color="#ffcc66")
-        self.active_filter_label.pack(side="right", padx=10)
-        ctk.CTkButton(filter_bar, text="Filter ändern", height=28, corner_radius=8,
+        self.active_filter_label.pack(side="right", padx=8)
+        ctk.CTkButton(filter_bar, text="Filter", height=28, width=60, corner_radius=8,
                       command=lambda: self._show_tab("settings")).pack(side="right", padx=4)
 
         table_frame = ctk.CTkFrame(self.tab_deals, corner_radius=10)
@@ -384,11 +388,11 @@ class DealbotApp(ctk.CTk if ctk else object):
         pay = self.cfg.filter_paylivery or "egal"
         parts = []
         if bl and bl != "Alle":
-            parts.append(f"Bundesland: {bl}")
+            parts.append(bl)
         if pay and pay != "egal":
-            parts.append(f"PayLivery: {'nur mit' if pay == 'mit' else 'nur ohne'}")
+            parts.append(f"PayLivery:{'mit' if pay == 'mit' else 'ohne'}")
         self.active_filter_label.configure(
-            text=("Filter aktiv: " + " | ".join(parts)) if parts else "")
+            text=("⚠ " + " | ".join(parts)) if parts else "")
         self.deal_tree.delete(*self.deal_tree.get_children())
         self.deal_urls = {}
         try:
@@ -662,6 +666,36 @@ class DealbotApp(ctk.CTk if ctk else object):
         self.thread.start()
         self.start_btn.configure(text="⏹ Stop")
         self._log("Monitoring gestartet.")
+
+    def _full_reset(self):
+        import tkinter.messagebox as mb
+        if not mb.askyesno("Reset", "Wirklich ALLES zurücksetzen?\n\n"
+                                     "- Deal-Liste leeren\n- Datenbank (Anzeigen, Events, Mediane, Feedback) löschen\n"
+                                     "- Filter auf Alle/egal, Benachrichtigungen aus", parent=self):
+            return
+        from . import db as dbm
+        for table in ("ads", "events", "price_stats", "deal_feedback", "state"):
+            self.conn.execute(f"DELETE FROM {table}")
+        self.conn.commit()
+        self._deal_rows = []
+        self._render_deals()
+        self.cfg.filter_bundesland = "Alle"
+        self.cfg.filter_paylivery = "egal"
+        self.cfg.notify_enabled = False
+        self.filter_bl_var.set("Alle")
+        self.filter_pay_var.set("egal")
+        self.notify_var.set(False)
+        notifiers = []
+        if self.cfg.ntfy_topic and self.ntfy is not None:
+            notifiers.append(self.ntfy)
+        if self.cfg.notify_enabled:
+            notifiers.append(self.toast)
+        self.notifier = MultiNotifier(notifiers) if notifiers else None
+        try:
+            save_config(self.cfg, self.config_path)
+        except Exception as exc:
+            self._log(f"config.ini konnte nicht gespeichert werden: {exc}")
+        self._log("↺ Vollständiger Reset durchgeführt (DB geleert, Filter/Notifications zurückgesetzt).")
 
     def _test_channel(self, channel, name):
         if channel is None:
