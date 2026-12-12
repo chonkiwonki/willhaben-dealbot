@@ -57,28 +57,33 @@ class _KeepAliveSession:
 
     def __init__(self):
         import http.client
+        import threading
         self._http = http.client
-        self._conn = None
-        self._host = None
+        self._local = threading.local()  # ein Keep-Alive-Connection pro Thread (paged search ist parallel)
 
     def get(self, url: str, headers: dict, timeout: int):
         parts = urllib.parse.urlsplit(url)
         host = parts.netloc
         path = parts.path + (f"?{parts.query}" if parts.query else "")
+        conn = getattr(self._local, "conn", None)
+        conn_host = getattr(self._local, "host", None)
         for attempt in (1, 2):
-            if self._conn is None or self._host != host:
-                self._conn = self._http.HTTPSConnection(host, timeout=timeout)
-                self._host = host
+            if conn is None or conn_host != host:
+                conn = self._http.HTTPSConnection(host, timeout=timeout)
+                self._local.conn = conn
+                self._local.host = host
             try:
-                self._conn.request("GET", path, headers=headers)
-                resp = self._conn.getresponse()
+                conn.request("GET", path, headers=headers)
+                resp = conn.getresponse()
                 return resp.status, resp.read()
             except Exception:
                 try:
-                    self._conn.close()
+                    conn.close()
                 except Exception:
                     pass
-                self._conn = None
+                self._local.conn = None
+                self._local.host = None
+                conn = None
                 if attempt == 2:
                     raise
 

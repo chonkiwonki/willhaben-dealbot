@@ -150,18 +150,19 @@ def scan_profile(conn, profile, ads: list[Ad], now: datetime,
             continue  # serverseitiger Preisfilter nicht wirksam -> strikt clientseitig
         existing = db_module.get_ad(conn, ad.ad_id)
         if existing is None:
-            db_module.insert_ad(conn, ad, profile.name, now)
-            db_module.record_event(conn, ad.ad_id, profile.name, "new", ad.price, None, now)
+            db_module.insert_ad(conn, ad, profile.name, now, commit=False)
+            db_module.record_event(conn, ad.ad_id, profile.name, "new", ad.price, None, now, commit=False)
             hits.append(Hit(kind="new", ad=ad, profile=profile.name))
         else:
-            db_module.touch_ad(conn, ad.ad_id, now)
+            db_module.touch_ad(conn, ad.ad_id, now, commit=False)
             old_price = existing["price"]
             if ad.price is not None and old_price is not None and ad.price < old_price:
-                db_module.update_price(conn, ad.ad_id, ad.price, now)
-                db_module.record_event(conn, ad.ad_id, profile.name, "price_drop", ad.price, old_price, now)
+                db_module.update_price(conn, ad.ad_id, ad.price, now, commit=False)
+                db_module.record_event(conn, ad.ad_id, profile.name, "price_drop", ad.price, old_price, now, commit=False)
                 hits.append(Hit(kind="price_drop", ad=ad, profile=profile.name, old_price=old_price))
             elif ad.price is not None and old_price is None:
-                db_module.update_price(conn, ad.ad_id, ad.price, now)
+                db_module.update_price(conn, ad.ad_id, ad.price, now, commit=False)
+    conn.commit()  # ein Commit pro Scan statt pro Anzeige
     if skipped_price and filter_log is not None:
         filter_log.append(f"Profil {profile.name}: {skipped_price} Anzeigen clientseitig wegen Preisfenster verworfen (Serverfilter unwirksam)")
     return hits

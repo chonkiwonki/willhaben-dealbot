@@ -320,6 +320,7 @@ class DealbotApp(ctk.CTk if ctk else object):
         self.tab_deals.grid_rowconfigure(1, weight=3)
         self.tab_deals.grid_rowconfigure(3, weight=1)
         self._deal_rows = []          # alle Deals: dict(zeit, titel, profil, preis, score, fb, url, hit)
+        self._render_pending = False
         self._sort_col = "zeit"
         self._sort_reverse = True
 
@@ -630,6 +631,9 @@ class DealbotApp(ctk.CTk if ctk else object):
                     self._log(f"GUI-Queue-Fehler ({kind}): {exc}")
                 except Exception:
                     pass
+        if self._render_pending:
+            self._render_pending = False
+            self._render_deals()
         self.after(200, self._poll_queue)
 
     def _handle_queue_message(self, kind, payload):
@@ -674,7 +678,7 @@ class DealbotApp(ctk.CTk if ctk else object):
         })
         if len(self._deal_rows) > 2000:
             self._deal_rows = self._deal_rows[-2000:]
-        self._render_deals()
+        self._render_pending = True  # Rendern gebündelt in _poll_queue (ein Rebuild pro Batch)
         self._log(f"Deal ({hit.kind}): {hit.ad.title} | {preis} | Score {score}")
 
     def _alert_feedback(self):

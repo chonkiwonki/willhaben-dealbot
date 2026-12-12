@@ -130,37 +130,43 @@ def get_ad(conn: sqlite3.Connection, ad_id: str) -> sqlite3.Row | None:
     return conn.execute("SELECT * FROM ads WHERE ad_id = ?", (ad_id,)).fetchone()
 
 
-def insert_ad(conn: sqlite3.Connection, ad, profile: str, now: datetime) -> None:
+def insert_ad(conn: sqlite3.Connection, ad, profile: str, now: datetime, commit: bool = True) -> None:
     now_iso = now.isoformat()
     created_iso = ad.created.isoformat() if ad.created else None
     conn.execute(
-        "INSERT INTO ads (ad_id, profile, title, price, created, last_price, first_seen, last_seen)"
+        "INSERT OR IGNORE INTO ads (ad_id, profile, title, price, created, last_price, first_seen, last_seen)"
         " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         (ad.ad_id, profile, ad.title, ad.price, created_iso, ad.price, now_iso, now_iso),
     )
-    conn.commit()
+    if commit:
+        conn.commit()
 
 
-def update_price(conn: sqlite3.Connection, ad_id: str, new_price: float, now: datetime) -> None:
+def update_price(conn: sqlite3.Connection, ad_id: str, new_price: float, now: datetime,
+                 commit: bool = True) -> None:
     conn.execute(
         "UPDATE ads SET last_price = price, price = ?, last_seen = ? WHERE ad_id = ?",
         (new_price, now.isoformat(), ad_id),
     )
-    conn.commit()
+    if commit:
+        conn.commit()
 
 
-def touch_ad(conn: sqlite3.Connection, ad_id: str, now: datetime) -> None:
+def touch_ad(conn: sqlite3.Connection, ad_id: str, now: datetime, commit: bool = True) -> None:
     conn.execute("UPDATE ads SET last_seen = ? WHERE ad_id = ?", (now.isoformat(), ad_id))
-    conn.commit()
+    if commit:
+        conn.commit()
 
 
 def record_event(conn: sqlite3.Connection, ad_id: str, profile: str, kind: str,
-                 price: float | None, old_price: float | None, now: datetime) -> None:
+                 price: float | None, old_price: float | None, now: datetime,
+                 commit: bool = True) -> None:
     conn.execute(
         "INSERT INTO events (ad_id, profile, kind, price, old_price, created_at) VALUES (?, ?, ?, ?, ?, ?)",
         (ad_id, profile, kind, price, old_price, now.isoformat()),
     )
-    conn.commit()
+    if commit:
+        conn.commit()
 
 
 def get_state(conn: sqlite3.Connection, key: str) -> str | None:
@@ -178,12 +184,13 @@ def set_state(conn: sqlite3.Connection, key: str, value: str) -> None:
 
 
 def insert_price_stat(conn: sqlite3.Connection, profile: str, median: float | None,
-                      sample_size: int, now: datetime) -> None:
+                      sample_size: int, now: datetime, commit: bool = True) -> None:
     conn.execute(
         "INSERT INTO price_stats (profile, median, sample_size, updated_at) VALUES (?, ?, ?, ?)",
         (profile, median, sample_size, now.isoformat()),
     )
-    conn.commit()
+    if commit:
+        conn.commit()
 
 
 def get_price_stat(conn: sqlite3.Connection, profile: str) -> sqlite3.Row | None:
@@ -219,9 +226,10 @@ def profile_prices(conn: sqlite3.Connection, profile: str) -> list[float]:
     return [row["price"] for row in rows]
 
 
-def set_last_alert(conn: sqlite3.Connection, ad_id: str, now: datetime) -> None:
+def set_last_alert(conn: sqlite3.Connection, ad_id: str, now: datetime, commit: bool = True) -> None:
     conn.execute("UPDATE ads SET last_alert = ? WHERE ad_id = ?", (now.isoformat(), ad_id))
-    conn.commit()
+    if commit:
+        conn.commit()
 
 
 def list_ads(conn: sqlite3.Connection, profile: str | None = None) -> list[sqlite3.Row]:
