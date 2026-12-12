@@ -35,7 +35,7 @@ class QueueNotifier:
         self.notifier = notifier
 
     def notify(self, hit) -> bool:
-        self.out_queue.put(("hit", hit))
+        self.out_queue.put(("alert", hit))
         if self.notifier is not None:
             try:
                 return self.notifier.notify(hit)
@@ -70,6 +70,7 @@ class MonitorThread(threading.Thread):
                     self.out_queue.put(("log", f"⚠️ {warning}"))
                 for profile_name, hits in results.items():
                     for hit in hits:
+                        self.out_queue.put(("hit", hit))
                         self.out_queue.put(("log", f"[{profile_name}] {hit.kind}: {hit.ad.title}"))
             except Exception as exc:
                 self.out_queue.put(("log", f"Fehler: {exc}"))
@@ -616,6 +617,8 @@ class DealbotApp(ctk.CTk if ctk else object):
                 kind, payload = self.out_queue.get_nowait()
                 if kind == "hit":
                     self._add_deal_row(payload)
+                elif kind == "alert":
+                    self._alert_feedback()
                 elif kind == "log":
                     self._log(payload)
                 elif kind == "status":
@@ -654,6 +657,8 @@ class DealbotApp(ctk.CTk if ctk else object):
             self._deal_rows = self._deal_rows[-2000:]
         self._render_deals()
         self._log(f"Deal ({hit.kind}): {hit.ad.title} | {preis} | Score {score}")
+
+    def _alert_feedback(self):
         try:
             self.acoustic.play()
             flash_window(self.winfo_id())
