@@ -26,7 +26,7 @@ def run_selftest(cfg, api_check=None) -> dict[str, tuple[bool, str]]:
     if cfg.ntfy_topic:
         results["ntfy"] = (True, f"Topic konfiguriert ({cfg.ntfy_topic})")
     else:
-        results["ntfy"] = (False, "kein ntfy_topic gesetzt (nur Toast aktiv)")
+        results["ntfy"] = (True, "ntfy-Push aus (leer) - nur Windows-Toast; Topic im Tab Einstellungen eintragen")
     return results
 
 

@@ -56,7 +56,8 @@ def test_price_window_client_side(conn, cfg, now):
     assert any("Preisfenster" in m for m in log)
 
 
-def test_real_device_in_window_alerts(conn, cfg, make_ad, now):
+def test_real_device_in_window_alerts(conn, cfg, make_ad, now, seed_stats):
+    seed_stats("iphone", 25, 500.0)
     cfg.profiles[0].keywords = "iPhone 13"
     sent = []
 

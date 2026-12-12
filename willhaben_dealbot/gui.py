@@ -102,8 +102,8 @@ class DealbotApp(ctk.CTk if ctk else object):
         ctk.set_appearance_mode("dark")
         ctk.set_default_color_theme("blue")
         self.title("willhaben-dealbot")
-        self.geometry("1280x760")
-        self.minsize(1000, 600)
+        self.geometry("1100x700")
+        self.minsize(1024, 640)
         try:
             self.iconbitmap(str(bundled_file("icon.ico")))
         except Exception:
@@ -164,7 +164,8 @@ class DealbotApp(ctk.CTk if ctk else object):
                      text_color="#777777").pack(padx=18, anchor="w", pady=(0, 14))
         self.nav_buttons = {}
         for key, label in [("deals", "📊  Deals"), ("profiles", "🔍  Suchprofile"),
-                           ("stats", "📈  Statistik"), ("settings", "⚙️  Einstellungen")]:
+                           ("portfolio", "💰  Portfolio"), ("stats", "📈  Statistik"),
+                           ("settings", "⚙️  Einstellungen")]:
             btn = ctk.CTkButton(sidebar, text=label, width=188, height=42, corner_radius=8,
                                 fg_color="transparent", hover_color="#2b2b2b",
                                 font=self.base_font, anchor="w",
@@ -197,10 +198,12 @@ class DealbotApp(ctk.CTk if ctk else object):
         self.tab_profiles = ctk.CTkFrame(self.content, corner_radius=12, fg_color="transparent")
         self.tab_stats = ctk.CTkFrame(self.content, corner_radius=12, fg_color="transparent")
         self.tab_settings = ctk.CTkFrame(self.content, corner_radius=12, fg_color="transparent")
-        for frame in (self.tab_deals, self.tab_profiles, self.tab_stats, self.tab_settings):
+        self.tab_portfolio = ctk.CTkFrame(self.content, corner_radius=12, fg_color="transparent")
+        for frame in (self.tab_deals, self.tab_profiles, self.tab_portfolio, self.tab_stats, self.tab_settings):
             frame.grid(row=0, column=0, sticky="nsew")
         self._build_deals_tab()
         self._build_profiles_tab()
+        self._build_portfolio_tab()
         self._build_stats_tab()
         self._build_settings_tab()
         self._show_tab("deals")
@@ -218,6 +221,10 @@ class DealbotApp(ctk.CTk if ctk else object):
         ctk.CTkCheckBox(self.tab_settings, text="\U0001f514 Toast/ntfy-Benachrichtigungen bei Deals (Liste zeigt alle Deals sowieso)",
                         variable=self.notify_var, command=self._save_settings,
                         font=self.base_font).pack(anchor="w", padx=16, pady=6)
+        self.scam_var = ctk.BooleanVar(value=self.cfg.scam_check_enabled)
+        ctk.CTkCheckBox(self.tab_settings, text="⚠️ Scam-/Risiko-Warnung bei Anzeigen (Preis weit unter Median, Rotflaggen)",
+                        variable=self.scam_var, command=self._save_settings,
+                        font=self.base_font).pack(anchor="w", padx=16, pady=6)
         self.sound_var = ctk.BooleanVar(value=self.cfg.sound_enabled)
         ctk.CTkCheckBox(self.tab_settings, text="🔊 Akustik-Alert bei Deals (Windows-Systemsound)",
                         variable=self.sound_var, command=self._save_settings,
@@ -232,6 +239,25 @@ class DealbotApp(ctk.CTk if ctk else object):
         self.ntfy_entry.insert(0, self.cfg.ntfy_topic)
         self.ntfy_entry.pack(anchor="w", padx=16, pady=(2, 4))
         ctk.CTkButton(self.tab_settings, text="Topic speichern", height=30, corner_radius=8,
+                      command=self._save_settings).pack(anchor="w", padx=16, pady=(0, 10))
+        ctk.CTkFrame(self.tab_settings, height=1, fg_color="#333333").pack(fill="x", padx=14, pady=14)
+        ctk.CTkFrame(self.tab_settings, height=1, fg_color="#333333").pack(fill="x", padx=14, pady=14)
+        ctk.CTkLabel(self.tab_settings, text="Netto-Gewinn-Alarm (Ranking in EUR statt %):",
+                     font=ctk.CTkFont(size=13, weight="bold")).pack(anchor="w", padx=14)
+        profit_row = ctk.CTkFrame(self.tab_settings, fg_color="transparent")
+        profit_row.pack(anchor="w", padx=16, pady=8)
+        self.profit_entries = {}
+        for label, key in [("Verhandlungsrabatt beim Wiederverkauf (%):", "resale_negotiation_discount_percent"),
+                           ("Fahrt-/Aufwandspauschale (EUR):", "travel_flat_cost_eur"),
+                           ("Alarm ab erwartetem Gewinn (EUR):", "min_expected_profit_eur")]:
+            ctk.CTkLabel(profit_row, text=label, font=self.base_font).pack(side="left", padx=(0, 4))
+            e = ctk.CTkEntry(profit_row, width=60, height=28, corner_radius=6)
+            e.pack(side="left", padx=(0, 12))
+            self.profit_entries[key] = e
+        self.profit_entries["resale_negotiation_discount_percent"].insert(0, str(self.cfg.resale_negotiation_discount_percent))
+        self.profit_entries["travel_flat_cost_eur"].insert(0, str(self.cfg.travel_flat_cost_eur))
+        self.profit_entries["min_expected_profit_eur"].insert(0, str(self.cfg.min_expected_profit_eur))
+        ctk.CTkButton(self.tab_settings, text="Gewinn-Einstellungen speichern", height=30, corner_radius=8,
                       command=self._save_settings).pack(anchor="w", padx=16, pady=(0, 10))
         ctk.CTkFrame(self.tab_settings, height=1, fg_color="#333333").pack(fill="x", padx=14, pady=14)
         ctk.CTkLabel(self.tab_settings, text="Globale Filter (gelten fuer alle Profile, ab naechstem Scan):",
@@ -260,7 +286,10 @@ class DealbotApp(ctk.CTk if ctk else object):
 
     def _show_tab(self, key):
         frames = {"deals": self.tab_deals, "profiles": self.tab_profiles,
-                  "stats": self.tab_stats, "settings": self.tab_settings}
+                  "portfolio": self.tab_portfolio, "stats": self.tab_stats,
+                  "settings": self.tab_settings}
+        if key == "portfolio":
+            self._refresh_portfolio()
         for name, frame in frames.items():
             if name == key:
                 frame.grid()
@@ -277,6 +306,8 @@ class DealbotApp(ctk.CTk if ctk else object):
         style.configure("Treeview.Heading", background="#1f6feb", foreground="#ffffff",
                         font=("Segoe UI", 11, "bold"))
         style.map("Treeview", background=[("selected", "#1f6feb")])
+        if tree is not None:
+            tree.tag_configure("profit", foreground="#30d158")
 
     def _build_deals_tab(self):
         self._style_tree(None)
@@ -317,18 +348,21 @@ class DealbotApp(ctk.CTk if ctk else object):
         table_frame.grid(row=1, column=0, sticky="nsew", padx=8, pady=4)
         table_frame.grid_columnconfigure(0, weight=1)
         table_frame.grid_rowconfigure(0, weight=1)
-        columns = ("zeit", "titel", "profil", "preis", "score", "bundesland", "paylivery", "fb")
+        columns = ("zeit", "titel", "profil", "preis", "score", "gewinn", "risiko", "bundesland", "paylivery", "fb")
         self.deal_tree = ttk.Treeview(table_frame, columns=columns, show="headings")
-        for col, text, width in [("zeit", "Zeit", 110), ("titel", "Titel", 380), ("profil", "Profil", 95),
-                                 ("preis", "Preis", 80), ("score", "Deal-Score", 80),
-                                 ("bundesland", "Bundesland", 110), ("paylivery", "PayLivery", 70),
-                                 ("fb", "Feedback", 70)]:
+        for col, text, width in [("zeit", "Zeit", 100), ("titel", "Titel", 280), ("profil", "Profil", 85),
+                                 ("preis", "Preis", 75), ("score", "Score", 60), ("gewinn", "EUR-Gewinn (erw.)", 90),
+                                 ("risiko", "Risiko", 60), ("bundesland", "Bundesland", 95), ("paylivery", "PayLivery", 60),
+                                 ("fb", "Feedback", 60)]:
             self.deal_tree.heading(col, text=text, command=lambda c=col: self._sort_deals(c))
-            self.deal_tree.column(col, width=width, anchor="w")
+            self.deal_tree.column(col, width=width, anchor="w",
+                                  stretch=(col == "titel"))  # Titel dehnt sich proportional
         scrollbar = ttk.Scrollbar(table_frame, orient="vertical", command=self.deal_tree.yview)
         self.deal_tree.configure(yscrollcommand=scrollbar.set)
         self.deal_tree.grid(row=0, column=0, sticky="nsew", padx=(6, 0), pady=6)
         scrollbar.grid(row=0, column=1, sticky="ns", pady=6, padx=(0, 6))
+        self.deal_tree.tag_configure("profit", foreground="#30d158")
+        self.deal_tree.tag_configure("risk", foreground="#ff5f57")
         self.deal_tree.bind("<Double-1>", self._open_selected_ad)
         self.deal_tree.bind("<Button-3>", self._on_row_rightclick)
         self.deal_urls = {}
@@ -372,15 +406,23 @@ class DealbotApp(ctk.CTk if ctk else object):
             "zeit": lambda r: r["zeit"], "titel": lambda r: r["titel"],
             "profil": lambda r: r["profil"], "preis": lambda r: r["preis_val"],
             "score": lambda r: r["score_val"] if r["score_val"] is not None else -1,
+            "gewinn": lambda r: r["gewinn_val"] if r["gewinn_val"] is not None else -1e9,
+            "risiko": lambda r: r["risiko"],
             "bundesland": lambda r: (0 if r["bundesland"] == "Wien" else 1, r["bundesland"]),
             "paylivery": lambda r: 0 if r["paylivery_val"] else 1,
             "fb": lambda r: r["fb"],
         }[self._sort_col]
         rows.sort(key=key_fn, reverse=self._sort_reverse)
         for r in rows[:500]:
+            tags = []
+            if r["gewinn_val"] is not None and r["gewinn_val"] >= self.cfg.min_expected_profit_eur:
+                tags.append("profit")
+            if r["risiko"] >= 2:
+                tags.append("risk")
             iid = self.deal_tree.insert("", "end", values=(r["zeit"], r["titel"], r["profil"],
-                                                           r["preis"], r["score"], r["bundesland"],
-                                                           r["paylivery"], r["fb"]))
+                                                           r["preis"], r["score"], r["gewinn"], r["risiko_txt"],
+                                                           r["bundesland"], r["paylivery"], r["fb"]),
+                                        tags=tuple(tags) or None)
             self.deal_urls[iid] = r["url"]
             r["iid"] = iid
 
@@ -397,6 +439,8 @@ class DealbotApp(ctk.CTk if ctk else object):
         menu.add_command(label="✅ Echter Deal", command=lambda: self._mark_feedback(row, "echter_deal", None))
         menu.add_command(label="❌ Fehlalarm", command=lambda: self._mark_feedback(row, "fehlalarm", None))
         menu.add_command(label="💰 Gekauft ...", command=lambda: self._mark_feedback(row, "gekauft", self._ask_buy_price()))
+        menu.add_command(label="💵 Verkauft (Preis, Datum) ...", command=lambda: self._mark_sold(row))
+        menu.add_command(label="📦 Eingestellt (Datum) ...", command=lambda: self._mark_listed(row))
         menu.tk_popup(event.x_root, event.y_root)
 
     def _ask_buy_price(self):
@@ -415,6 +459,114 @@ class DealbotApp(ctk.CTk if ctk else object):
         self._render_deals()
         self._log(f"Feedback: {row['titel'][:40]} -> {verdict}")
 
+    def _mark_sold(self, row):
+        import tkinter.simpledialog as sd
+        from . import db as dbm
+        price = sd.askstring("Verkauft", "Verkaufspreis (EUR):", parent=self)
+        date = sd.askstring("Verkauft", "Verkaufsdatum (JJJJ-MM-TT, leer = heute):", parent=self)
+        try:
+            sold_price = float(price.replace(",", ".")) if price else None
+        except ValueError:
+            sold_price = None
+        if sold_price is None:
+            self._log("Verkauf abgebrochen: ungueltiger Preis.")
+            return
+        sold_date = (date or "").strip() or dbm.utcnow().date().isoformat()
+        fees = sd.askstring("Verkauft", "Gebuehren (EUR, leer = 0):", parent=self)
+        try:
+            fees_val = float(fees.replace(",", ".")) if fees else 0.0
+        except ValueError:
+            fees_val = 0.0
+        try:
+            dbm.mark_sold(self.conn, row["ad_id"], sold_price, sold_date, fees_val)
+            self._log(f"Verkauft erfasst: {row['titel'][:40]} -> {sold_price:.2f} EUR")
+        except ValueError as exc:
+            self._log(f"⚠️ {exc}")
+
+    def _mark_listed(self, row):
+        import tkinter.simpledialog as sd
+        from . import db as dbm
+        date = sd.askstring("Eingestellt", "Eingestellt am (JJJJ-MM-TT, leer = heute):", parent=self)
+        listed_date = (date or "").strip() or dbm.utcnow().date().isoformat()
+        try:
+            dbm.mark_listed(self.conn, row["ad_id"], listed_date)
+            self._log(f"Eingestellt erfasst: {row['titel'][:40]} -> {listed_date}")
+        except ValueError as exc:
+            self._log(f"⚠️ {exc}")
+
+    def _build_portfolio_tab(self):
+        self.tab_portfolio.grid_columnconfigure(0, weight=1)
+        self.tab_portfolio.grid_rowconfigure(2, weight=1)
+        ctk.CTkLabel(self.tab_portfolio, text="Portfolio (gekaufte Deals)",
+                     font=ctk.CTkFont(size=16, weight="bold")).grid(row=0, column=0, sticky="w", padx=14, pady=(14, 4))
+        self.portfolio_summary_label = ctk.CTkLabel(self.tab_portfolio, text="", font=self.base_font, justify="left")
+        self.portfolio_summary_label.grid(row=1, column=0, sticky="w", padx=14)
+        bar = ctk.CTkFrame(self.tab_portfolio, fg_color="transparent")
+        bar.grid(row=1, column=0, sticky="e", padx=14)
+        ctk.CTkButton(bar, text="↻ Aktualisieren", height=28, corner_radius=8,
+                      command=self._refresh_portfolio).pack(side="right", padx=4)
+        ctk.CTkButton(bar, text="📄 Portfolio-CSV", height=28, corner_radius=8,
+                      command=self.export_portfolio_csv).pack(side="right", padx=4)
+        pf = ctk.CTkFrame(self.tab_portfolio, corner_radius=10)
+        pf.grid(row=2, column=0, sticky="nsew", padx=8, pady=4)
+        pf.grid_columnconfigure(0, weight=1)
+        pf.grid_rowconfigure(0, weight=1)
+        cols = ("titel", "profil", "status", "kauf", "verkauf", "gebuehren", "netto", "tage")
+        self.portfolio_tree = ttk.Treeview(pf, columns=cols, show="headings")
+        for col, text, w in [("titel", "Titel", 320), ("profil", "Profil", 90), ("status", "Status", 110),
+                             ("kauf", "Kaufpreis", 80), ("verkauf", "Verkaufspreis", 90),
+                             ("gebuehren", "Gebühren", 70), ("netto", "Netto", 80), ("tage", "Haltedauer (Tage)", 90)]:
+            self.portfolio_tree.heading(col, text=text)
+            self.portfolio_tree.column(col, width=w, anchor="w", stretch=(col == "titel"))
+        sb = ttk.Scrollbar(pf, orient="vertical", command=self.portfolio_tree.yview)
+        self.portfolio_tree.configure(yscrollcommand=sb.set)
+        self.portfolio_tree.grid(row=0, column=0, sticky="nsew", padx=(6, 0), pady=6)
+        sb.grid(row=0, column=1, sticky="ns", pady=6, padx=(0, 6))
+        self.portfolio_tree.tag_configure("plus", foreground="#30d158")
+        self.portfolio_tree.tag_configure("minus", foreground="#ff5f57")
+
+    def _refresh_portfolio(self):
+        from . import db as dbm
+        rows = dbm.portfolio_rows(self.conn)
+        summ = dbm.portfolio_summary(self.conn)
+        top = ", ".join(f"{pr}: +{v:.0f} EUR" for pr, v in summ["top_profiles"]) or "-"
+        avg = f"{summ['avg_hold_days']:.0f}" if summ["avg_hold_days"] is not None else "-"
+        self.portfolio_summary_label.configure(
+            text=f"Gesamtnetto (verkauft): {summ['total_net']:.2f} EUR   |   gebundenes Kapital: "
+                 f"{summ['bound_capital']:.2f} EUR   |   aktiv: {summ['active_count']}   |   verkauft: {summ['sold_count']}"
+                 f"\nØ Haltedauer: {avg} Tage   |   Top-Profile: {top}")
+        self.portfolio_tree.delete(*self.portfolio_tree.get_children())
+        for r in rows:
+            net = f"{r['net']:+.2f}" if r["net"] is not None else "-"
+            if r["net"] is not None:
+                tags = ("plus",) if r["net"] >= 0 else ("minus",)
+            else:
+                tags = ()
+            self.portfolio_tree.insert("", "end", tags=tags, values=(
+                r["title"], r["profile"], r["status"],
+                f"{r['buy_price']:.2f}" if r["buy_price"] is not None else "-",
+                f"{r['sold_price']:.2f}" if r["sold_price"] is not None else "-",
+                f"{r['fees']:.2f}", net,
+                str(r["hold_days"]) if r["hold_days"] is not None else "-"))
+
+    def export_portfolio_csv(self):
+        import csv
+        from tkinter import filedialog
+        from . import db as dbm
+        path = filedialog.asksaveasfilename(
+            parent=self, initialdir=str(Path.home() / "Downloads"), initialfile="willhaben-portfolio.csv",
+            defaultextension=".csv", filetypes=[("CSV", "*.csv")])
+        if not path:
+            return
+        with open(path, "w", newline="", encoding="utf-8-sig") as fh:
+            w = csv.writer(fh, delimiter=";")
+            w.writerow(["Titel", "Profil", "Status", "Kaufpreis", "Verkaufspreis", "Gebuehren",
+                        "Netto", "Haltedauer Tage", "Gekauft am", "Verkauft am", "URL"])
+            for r in dbm.portfolio_rows(self.conn):
+                w.writerow([r["title"], r["profile"], r["status"], r["buy_price"], r["sold_price"],
+                            r["fees"], r["net"], r["hold_days"], r["created_at"], r["sold_date"], r["url"]])
+        self._log(f"Portfolio-CSV exportiert: {path}")
+
     def export_csv(self):
         import csv
         from tkinter import filedialog
@@ -426,10 +578,10 @@ class DealbotApp(ctk.CTk if ctk else object):
             return
         with open(path, "w", newline="", encoding="utf-8-sig") as fh:
             writer = csv.writer(fh, delimiter=";")
-            writer.writerow(["Zeit", "Titel", "Profil", "Preis", "Deal-Score %", "Bundesland",
-                             "PayLivery", "Feedback", "Kaufpreis", "URL"])
+            writer.writerow(["Zeit", "Titel", "Profil", "Preis", "Deal-Score %", "EUR-Gewinn (erw.)",
+                             "Bundesland", "PayLivery", "Feedback", "Kaufpreis", "URL"])
             for r in self._deal_rows:
-                writer.writerow([r["zeit"], r["titel"], r["profil"], r["preis"], r["score"],
+                writer.writerow([r["zeit"], r["titel"], r["profil"], r["preis"], r["score"], r["gewinn"],
                                  r["bundesland"], r["paylivery"], r["fb"], "", r["url"]])
         self._log(f"CSV exportiert: {path} ({len(self._deal_rows)} Zeilen)")
 
@@ -528,8 +680,19 @@ class DealbotApp(ctk.CTk if ctk else object):
     def _save_settings(self, _value=None):
         self.cfg.notify_enabled = bool(self.notify_var.get())
         self.cfg.sound_enabled = bool(self.sound_var.get())
+        self.cfg.scam_check_enabled = bool(self.scam_var.get())
         self.cfg.filter_bundesland = self.filter_bl_var.get()
         self.cfg.filter_paylivery = self.filter_pay_var.get()
+        if hasattr(self, "profit_entries"):
+            try:
+                self.cfg.resale_negotiation_discount_percent = float(
+                    self.profit_entries["resale_negotiation_discount_percent"].get().strip().replace(",", ".") or 10)
+                self.cfg.travel_flat_cost_eur = float(
+                    self.profit_entries["travel_flat_cost_eur"].get().strip().replace(",", ".") or 5)
+                self.cfg.min_expected_profit_eur = float(
+                    self.profit_entries["min_expected_profit_eur"].get().strip().replace(",", ".") or 30)
+            except ValueError:
+                self._log("Gewinn-Einstellungen: ungueltige Zahl - nicht uebernommen.")
         if hasattr(self, "ntfy_entry"):
             self.cfg.ntfy_topic = self.ntfy_entry.get().strip()
             if self.cfg.ntfy_topic:
@@ -683,6 +846,11 @@ class DealbotApp(ctk.CTk if ctk else object):
             "zeit": zeit, "titel": hit.ad.title, "profil": hit.profile, "preis": preis,
             "preis_val": hit.ad.price if hit.ad.price is not None else -1,
             "score": score, "score_val": hit.deal_score, "fb": "",
+            "gewinn": f"+{hit.expected_profit:.0f} \u20ac" if getattr(hit, "expected_profit", None) is not None else "-",
+            "gewinn_val": getattr(hit, "expected_profit", None),
+            "risiko": getattr(hit, "risk_score", 0),
+            "risiko_txt": f"⚠️{getattr(hit, 'risk_score', 0)}" if getattr(hit, "risk_score", 0) >= 2 else
+                          (f"⚠{getattr(hit, 'risk_score', 0)}" if getattr(hit, "risk_score", 0) == 1 else ""),
             "bundesland": getattr(hit.ad, "bundesland", "") or "",
             "paylivery": "\u2713" if getattr(hit.ad, "paylivery", False) else "",
             "paylivery_val": bool(getattr(hit.ad, "paylivery", False)),

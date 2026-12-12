@@ -42,7 +42,11 @@ CREATE TABLE IF NOT EXISTS deal_feedback (
     profile TEXT NOT NULL,
     verdict TEXT NOT NULL,
     buy_price REAL,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    sold_price REAL,
+    sold_date TEXT,
+    listed_date TEXT,
+    fees_eur REAL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_ads_profile ON ads(profile);
 CREATE INDEX IF NOT EXISTS idx_ads_last_alert ON ads(last_alert);
@@ -52,7 +56,7 @@ CREATE INDEX IF NOT EXISTS idx_price_stats_profile ON price_stats(profile, updat
 CREATE INDEX IF NOT EXISTS idx_feedback_ad ON deal_feedback(ad_id);
 """
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 CLEANUP_DAYS = 90
 
 
@@ -116,6 +120,12 @@ def connect(path: str) -> sqlite3.Connection:
             conn.execute("ALTER TABLE ads ADD COLUMN bundesland TEXT")
         if "paylivery" not in columns:
             conn.execute("ALTER TABLE ads ADD COLUMN paylivery INTEGER")
+    fb_cols = [r["name"] for r in conn.execute("PRAGMA table_info(deal_feedback)").fetchall()]
+    if fb_cols:
+        for col, decl in [("sold_price", "REAL"), ("sold_date", "TEXT"),
+                          ("listed_date", "TEXT"), ("fees_eur", "REAL DEFAULT 0")]:
+            if col not in fb_cols:
+                conn.execute(f"ALTER TABLE deal_feedback ADD COLUMN {col} {decl}")
     row = conn.execute(
         "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'price_stats'"
     ).fetchone()
@@ -258,3 +268,82 @@ def list_ads(conn: sqlite3.Connection, profile: str | None = None) -> list[sqlit
     if profile:
         return conn.execute("SELECT * FROM ads WHERE profile = ? ORDER BY first_seen DESC", (profile,)).fetchall()
     return conn.execute("SELECT * FROM ads ORDER BY first_seen DESC").fetchall()
+
+
+def _latest_feedback(conn, ad_id: str):
+    return conn.execute(
+        "SELECT * FROM deal_feedback WHERE ad_id = ? ORDER BY created_at DESC, id DESC LIMIT 1",
+        (ad_id,)).fetchone()
+
+
+def mark_sold(conn: sqlite3.Connection, ad_id: str, sold_price: float,
+              sold_date: str, fees: float = 0.0) -> None:
+    """Verkauf erfassen. Nur moeglich, wenn es einen 'gekauft'-Eintrag gibt."""
+    row = _latest_feedback(conn, ad_id)
+    if row is None or row["verdict"] != "gekauft" or row["buy_price"] is None:
+        raise ValueError("Verkauf nur mit vorherigem 'Gekauft' (mit Kaufpreis) moeglich")
+    conn.execute(
+        "UPDATE deal_feedback SET sold_price = ?, sold_date = ?, fees_eur = ? WHERE id = ?",
+        (sold_price, sold_date, fees, row["id"]))
+    conn.commit()
+
+
+def mark_listed(conn: sqlite3.Connection, ad_id: str, listed_date: str) -> None:
+    row = _latest_feedback(conn, ad_id)
+    if row is None:
+        raise ValueError("Kein Feedback-Eintrag fuer diese Anzeige")
+    conn.execute("UPDATE deal_feedback SET listed_date = ? WHERE id = ?", (listed_date, row["id"]))
+    conn.commit()
+
+
+def portfolio_rows(conn: sqlite3.Connection) -> list[dict]:
+    """Alle gekauften Deals mit Verkaufsdaten; Netto = sold - buy - fees; Haltedauer in Tagen."""
+    rows = conn.execute(
+        "SELECT f.ad_id, f.profile, f.buy_price, f.created_at, f.sold_price, f.sold_date,"
+        " f.listed_date, f.fees_eur, a.title FROM deal_feedback f"
+        " LEFT JOIN ads a ON a.ad_id = f.ad_id"
+        " WHERE f.verdict = 'gekauft' ORDER BY f.created_at DESC").fetchall()
+    out = []
+    for r in rows:
+        net = None
+        hold_days = None
+        if r["sold_price"] is not None and r["buy_price"] is not None:
+            net = r["sold_price"] - r["buy_price"] - (r["fees_eur"] or 0.0)
+            try:
+                d0 = datetime.fromisoformat(r["created_at"])
+                d1 = datetime.fromisoformat(r["sold_date"])
+                if d0.tzinfo is None:
+                    d0 = d0.replace(tzinfo=timezone.utc)
+                if d1.tzinfo is None:
+                    d1 = d1.replace(tzinfo=timezone.utc)
+                hold_days = max(0, (d1 - d0).days)
+            except (ValueError, TypeError):
+                hold_days = None
+        out.append({
+            "ad_id": r["ad_id"], "profile": r["profile"], "title": r["title"] or "",
+            "url": f"https://www.willhaben.at/iad/{r['ad_id']}", "buy_price": r["buy_price"],
+            "created_at": r["created_at"],
+            "sold_price": r["sold_price"], "sold_date": r["sold_date"],
+            "listed_date": r["listed_date"], "fees": r["fees_eur"] or 0.0,
+            "status": "verkauft" if r["sold_price"] is not None else "gekauft (aktiv)",
+            "net": net, "hold_days": hold_days,
+        })
+    return out
+
+
+def portfolio_summary(conn: sqlite3.Connection) -> dict:
+    rows = portfolio_rows(conn)
+    sold = [r for r in rows if r["net"] is not None]
+    active = [r for r in rows if r["sold_price"] is None]
+    per_profile: dict[str, float] = {}
+    for r in sold:
+        per_profile[r["profile"]] = per_profile.get(r["profile"], 0.0) + r["net"]
+    holds = [r["hold_days"] for r in sold if r["hold_days"] is not None]
+    return {
+        "total_net": sum(r["net"] for r in sold),
+        "bound_capital": sum(r["buy_price"] or 0.0 for r in active),
+        "active_count": len(active),
+        "sold_count": len(sold),
+        "avg_hold_days": (sum(holds) / len(holds)) if holds else None,
+        "top_profiles": sorted(per_profile.items(), key=lambda kv: kv[1], reverse=True)[:3],
+    }

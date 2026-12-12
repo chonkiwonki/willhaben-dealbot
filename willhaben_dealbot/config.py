@@ -80,6 +80,10 @@ class Config:
     notify_enabled: bool = True
     filter_bundesland: str = ""
     filter_paylivery: str = "egal"
+    resale_negotiation_discount_percent: float = 10.0
+    travel_flat_cost_eur: float = 5.0
+    min_expected_profit_eur: float = 30.0
+    scam_check_enabled: bool = True
     sound_enabled: bool = True
     sound_volume: int = 80
     min_interval_seconds: int = 60
@@ -142,6 +146,13 @@ def load_config(path: str | Path) -> Config:
     cfg.filter_bundesland = defaults.get("filter_bundesland", "").strip()
     pay_mode = defaults.get("filter_paylivery", "egal").strip().lower()
     cfg.filter_paylivery = pay_mode if pay_mode in PAYLIVERY_MODES else "egal"
+    cfg.resale_negotiation_discount_percent = _parse_optional_float(
+        defaults.get("resale_negotiation_discount_percent", "")) or 10.0
+    cfg.travel_flat_cost_eur = _parse_optional_float(
+        defaults.get("travel_flat_cost_eur", "")) or 5.0
+    cfg.min_expected_profit_eur = _parse_optional_float(
+        defaults.get("min_expected_profit_eur", "")) or 30.0
+    cfg.scam_check_enabled = _parse_bool(defaults.get("scam_check_enabled", ""), True)
     cfg.sound_enabled = _parse_bool(defaults.get("sound_enabled", ""), True)
     try:
         cfg.sound_volume = int((defaults.get("sound_volume", "") or "80").strip() or 80)
@@ -185,6 +196,10 @@ def save_config(cfg: Config, path: str | Path) -> None:
         "notify_enabled": "ja" if cfg.notify_enabled else "nein",
         "filter_bundesland": cfg.filter_bundesland,
         "filter_paylivery": cfg.filter_paylivery,
+        "resale_negotiation_discount_percent": str(cfg.resale_negotiation_discount_percent),
+        "travel_flat_cost_eur": str(cfg.travel_flat_cost_eur),
+        "min_expected_profit_eur": str(cfg.min_expected_profit_eur),
+        "scam_check_enabled": "ja" if cfg.scam_check_enabled else "nein",
         "sound_enabled": "ja" if cfg.sound_enabled else "nein",
         "sound_volume": str(cfg.sound_volume),
         "min_interval_seconds": str(cfg.min_interval_seconds),

@@ -22,6 +22,10 @@ class Hit:
     old_price: float | None = None
     deal_score: float | None = None
     median: float | None = None
+    sample_size: int = 0
+    expected_profit: float | None = None  # erwarteter Netto-Gewinn in EUR (Block 1)
+    risk_score: int = 0
+    risk_flags: list = field(default_factory=list)
 
 
 _UMLAUT_MAP = str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue", "ß": "ss", "Ä": "ae", "Ö": "oe", "Ü": "ue"})
@@ -122,7 +126,12 @@ def refresh_price_stats(conn, profile_name: str, now: datetime,
     return median, len(prices)
 
 
-def is_alarm_relevant(hit: Hit, threshold_percent: float) -> bool:
+MIN_SAMPLE_FOR_SCORE = 20  # Median aus <20 Anzeigen ist nicht belastbar -> Score "n/a", kein Deal-Alarm
+
+
+def is_alarm_relevant(hit: Hit, threshold_percent: float, sample_size: int = MIN_SAMPLE_FOR_SCORE) -> bool:
+    if sample_size < MIN_SAMPLE_FOR_SCORE:
+        return False  # zu wenig Daten fuer belastbaren Score
     if hit.kind == "price_drop":
         return True
     return hit.deal_score is not None and hit.deal_score >= threshold_percent
@@ -145,11 +154,13 @@ def scan_profile(conn, profile, ads: list[Ad], now: datetime,
                  filter_log: list | None = None) -> list[Hit]:
     excludes = list(profile.exclude_keywords) + list(extra_exclude or [])
     hits: list[Hit] = []
-    skipped_price = 0
+    skipped_price = skipped_keyword = skipped_exclude = 0
     for ad in ads:
         if matches_excludes(ad_text(ad), excludes):
+            skipped_exclude += 1
             continue
         if not keyword_in_title(profile.keywords, ad.title):
+            skipped_keyword += 1
             continue  # Zubehör etc.: Keyword nur in Beschreibung reicht nicht
         if not in_price_range(ad.price, profile.price_min, profile.price_max):
             skipped_price += 1
@@ -169,8 +180,10 @@ def scan_profile(conn, profile, ads: list[Ad], now: datetime,
             elif ad.price is not None and old_price is None:
                 db_module.update_price(conn, ad.ad_id, ad.price, now, commit=False)
     conn.commit()  # ein Commit pro Scan statt pro Anzeige
-    if skipped_price and filter_log is not None:
-        filter_log.append(f"Profil {profile.name}: {skipped_price} Anzeigen clientseitig wegen Preisfenster verworfen (Serverfilter unwirksam)")
+    if filter_log is not None and (skipped_price or skipped_keyword or skipped_exclude):
+        filter_log.append(
+            f"Profil {profile.name}: von {len(ads)} geparsten Anzeigen verworfen: "
+            f"{skipped_price} Preisfenster, {skipped_keyword} Titel-Match, {skipped_exclude} Ausschlusswoerter")
     return hits
 
 
@@ -285,6 +298,44 @@ def apply_filters(ads: list[Ad], profile, cfg) -> list[Ad]:
     return out
 
 
+SCAM_REDFLAGS = ["vorkasse", "ueberweisung vor", "paypal freunde", "western union",
+                 "nur versand", " nicht abholbar", " shipping only"]
+
+
+def risk_assessment(ad, median, sample_size, enabled=True) -> tuple[int, list]:
+    """Risikobewertung 0-3. +1 stark unter Median (<=60 %), +1 Zahlungs-/Versand-Rotflagge
+    bei Unterpreisigkeit, +1 Vb/kein Preis oder stark unter Median bei sehr kurzer Beschreibung."""
+    if not enabled:
+        return 0, []
+    flags = []
+    score = 0
+    price = ad.price
+    underpriced = (price is not None and median is not None and median > 0
+                  and sample_size >= MIN_SAMPLE_FOR_SCORE and price <= 0.6 * median)
+    if underpriced:
+        score += 1
+        flags.append(f"Preis {price:.0f} EUR <= 60% unter Median ({median:.0f} EUR)")
+    desc = normalize_text(ad.description or "")
+    if underpriced and any(f in desc for f in SCAM_REDFLAGS):
+        score += 1
+        flags.append("Zahlungs-/Versand-Rotflagge in Beschreibung")
+    if median is not None and median > 0 and sample_size >= MIN_SAMPLE_FOR_SCORE:
+        if (price is None or underpriced) and len((ad.description or "").strip()) < 40:
+            score += 1
+            flags.append("Kein Preis/stark unter Median + sehr kurze Beschreibung")
+    return min(score, 3), flags
+
+
+def expected_net_profit(price: float | None, median: float | None, cfg) -> float | None:
+    """erwarteter_verkaufspreis = median * (1 - Rabatt/100);
+    netto = erwarteter_verkaufspreis - kaufpreis - fahrtpauschale."""
+    if price is None or median is None or median <= 0:
+        return None
+    disc = getattr(cfg, "resale_negotiation_discount_percent", 10.0) / 100.0
+    travel = getattr(cfg, "travel_flat_cost_eur", 5.0)
+    return median * (1.0 - disc) - price - travel
+
+
 def run_once(cfg, conn, search_fn, notifier=None, now: datetime | None = None,
              between_profiles=None, warnings: list | None = None,
              progress_cb=None, paged_search_fn=None) -> dict[str, list[Hit]]:
@@ -313,7 +364,8 @@ def run_once(cfg, conn, search_fn, notifier=None, now: datetime | None = None,
                 _median, ads = warmup_profile(conn, profile, now, paged, progress_cb)
                 warmups += 1
                 if warnings is not None:
-                    warnings.append(f"Profil {profile.name}: Warm-up abgeschlossen ({len(ads)} Anzeigen)")
+                    warnings.append(f"Profil {profile.name}: Warm-up abgeschlossen "
+                                    f"({len(ads)} Anzeigen nach allen Filtern uebernommen)")
             if ads is None:
                 ads = apply_filters(search_fn(profile), profile, cfg)
         except Exception as exc:
@@ -328,18 +380,28 @@ def run_once(cfg, conn, search_fn, notifier=None, now: datetime | None = None,
             warnings.append(warning)
         hits = scan_profile(conn, profile, ads, now, extra_exclude=cfg.default_exclude_keywords,
                             filter_log=warnings)
-        median, _sample_size = refresh_price_stats(
+        median, sample_size = refresh_price_stats(
             conn, profile.name, now,
             bundesland=getattr(cfg, "filter_bundesland", ""),
             paylivery_mode=getattr(cfg, "filter_paylivery", "egal"))
         for hit in hits:
             hit.median = median
-            hit.deal_score = compute_deal_score(hit.ad.price, median)
+            hit.sample_size = sample_size
+            hit.deal_score = compute_deal_score(hit.ad.price, median) if sample_size >= MIN_SAMPLE_FOR_SCORE else None
+            hit.expected_profit = expected_net_profit(hit.ad.price, median, cfg) if sample_size >= MIN_SAMPLE_FOR_SCORE else None
+            hit.risk_score, hit.risk_flags = risk_assessment(
+                hit.ad, median, sample_size, getattr(cfg, "scam_check_enabled", True))
         results[profile.name] = hits
+        if warnings is not None and ads and sample_size < MIN_SAMPLE_FOR_SCORE:
+            warnings.append(f"Profil {profile.name}: nur {sample_size} gueltige Anzeigen - "
+                            f"Deal-Score voruebergehend n/a (mind. {MIN_SAMPLE_FOR_SCORE} noetig)")
+        min_profit = getattr(cfg, "min_expected_profit_eur", 30.0)
         relevant = [h for h in hits
-                    if is_alarm_relevant(h, profile.deal_threshold_percent)
-                    and alert_cooled_down(conn, h.ad.ad_id, now)]
-        relevant.sort(key=lambda h: h.deal_score if h.deal_score is not None else 0, reverse=True)
+                    if alert_cooled_down(conn, h.ad.ad_id, now)
+                    and (is_alarm_relevant(h, profile.deal_threshold_percent, sample_size)
+                         or (h.expected_profit is not None and h.expected_profit >= min_profit))]
+        relevant.sort(key=lambda h: h.expected_profit if h.expected_profit is not None
+                      else (h.deal_score or 0), reverse=True)  # Ranking nach erwartetem Netto (EUR)
         for hit in relevant[:MAX_ALERTS_PER_RUN]:
             if notifier is not None:
                 notifier.notify(hit)
@@ -350,9 +412,10 @@ def run_once(cfg, conn, search_fn, notifier=None, now: datetime | None = None,
         mark_run(conn, profile.name, now)
     maybe_cleanup(conn, now)
     if warmups and notifier is not None:
-        with_stats = sum(1 for p in cfg.profiles if db_module.get_price_stat(conn, p.name) is not None)
+        enabled = [p for p in cfg.profiles if getattr(p, "enabled", True)]
+        with_stats = sum(1 for p in enabled if db_module.get_price_stat(conn, p.name) is not None)
         total_ads = conn.execute("SELECT COUNT(*) AS n FROM ads").fetchone()["n"]
-        summary = (f"{len(cfg.profiles)} Profile überwacht, {with_stats} Median-Preise bereit, "
+        summary = (f"{len(enabled)}/{len(cfg.profiles)} Profile aktiv, {with_stats} Median-Preise bereit, "
                    f"{total_ads} Anzeigen im Blick - los geht's!")
         try:
             notifier.send_message("✅ " + summary)

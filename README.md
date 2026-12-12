@@ -41,6 +41,19 @@ deal_threshold_percent = 30
 
 `config.example.ini` enthält 8 kalibrierte Profile (iPhone, PS5, Thermomix, DeWalt/Milwaukee, Skitouren, LEGO Technic). Beim Erststart werden sie automatisch als `config.ini` übernommen — alle mit `enabled = nein`; fehlendes `enabled` in alten configs bedeutet `ja`. Zusätzliche [DEFAULT]-Optionen: `filter_bundesland` (Alle + 9 Bundesländer), `filter_paylivery` (egal/mit/ohne), `notify_enabled` (ja/nein).
 
+## Wie der Euro-Gewinn berechnet wird
+
+Neben dem Deal-Score (Prozent unter Median) rechnet der Bot einen **erwarteten Netto-Gewinn in EUR**:
+`erwarteter Verkaufspreis = Median × (1 − Verhandlungsrabatt/100)` (Default 10 %), `Netto = Verkaufspreis − Kaufpreis − Fahrtpauschale` (Default 5 EUR). Ein Deal-Toast kommt, wenn **Score ≥ Schwelle UND mind. 20 gültige Anzeigen** ODER **Netto ≥ min_expected_profit_eur** (Default 30 EUR). Die Top-5-Alarme pro Runde werden nach Netto (EUR) sortiert. Alle drei Werte sind in den **Einstellungen** einstellbar und in `config.ini` unter `[DEFAULT]` gespeichert.
+
+## Portfolio
+
+Im Deals-Tab per Rechtsklick: **Gekauft** (mit Preis), dann **Verkauft (Preis, Datum, Gebühren)** oder **Eingestellt (Datum)**. Der Tab **💰 Portfolio** zeigt alle gekauften Deals mit Status, Netto-Gewinn (Verkauf − Kauf − Gebühren, grün/rot), Haltedauer in Tagen, Gesamtnetto, gebundenes Kapital und Top-Profile — inkl. CSV-Export.
+
+## Scam-/Risiko-Warnung
+
+Jede Anzeige bekommt eine Risikostufe 0–3 (`scam_check_enabled`): +1 bei Preis ≤ 60 % unter Median (ab 20 gültigen Anzeigen), +1 bei Zahlungs-/Versand-Rotflaggen in der Beschreibung bei Unterpreisigkeit (Vorkasse, PayPal Freunde, Western Union, nur Versand), +1 bei keinem Preis/stark unter Median mit sehr kurzer Beschreibung (< 40 Zeichen). Ab Stufe 2: **ACHTUNG**-Anhang im Toast und rote Markierung in der Deals-Tabelle. Gute Schnäppchen ohne weitere Flags werden nicht gewarnt.
+
 ## Dateien
 
 Neben der exe: `config.ini` (Konfiguration). Im Ordner `data/` (wird automatisch angelegt, bei Schreibschutz alternativ `%LOCALAPPDATA%\WillhabenDealbot\data`): `dealbot.db` (SQLite) und `dealbot.log` (rotierend, 5 MB).

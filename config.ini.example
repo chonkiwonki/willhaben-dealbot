@@ -35,6 +35,11 @@ sound_enabled = ja
 notify_enabled = ja
 filter_bundesland = Alle
 filter_paylivery = egal
+; Netto-Gewinn-Alarm (Ranking in EUR statt Prozent):
+resale_negotiation_discount_percent = 10   ; erwarteter Verhandlungsrabatt beim Wiederverkauf
+travel_flat_cost_eur = 5                    ; Pauschale Fahrt-/Aufwandkosten pro Kauf
+min_expected_profit_eur = 30                ; Deal-Alarm ab diesem erwarteten Netto-Gewinn
+scam_check_enabled = ja                     ; Risiko-Warnung (Preis << Median, Rotflaggen)
 sound_volume = 80
 min_interval_seconds = 60
 db_path = data/dealbot.db

@@ -45,7 +45,11 @@ def minutes_since(created: datetime | None, now: datetime | None = None) -> int 
 def deal_title(hit) -> str:
     price = f"{hit.ad.price:.0f}" if hit.ad.price is not None else "kA"
     score = f"{hit.deal_score:.0f}" if hit.deal_score is not None else "0"
-    return f"Deal: {hit.ad.title} {price} EUR (-{score}%)"
+    net = getattr(hit, "expected_profit", None)
+    net_txt = f", +{net:.0f} EUR erw. Gewinn" if net is not None else ""
+    risk = getattr(hit, "risk_score", 0)
+    risk_txt = f"  ACHTUNG: {', '.join(getattr(hit, 'risk_flags', []))}" if risk >= 2 else ""
+    return f"Deal: {hit.ad.title} {price} EUR (-{score}%){net_txt}{risk_txt}"
 
 
 def deal_body(hit) -> str:
@@ -53,11 +57,14 @@ def deal_body(hit) -> str:
     minutes = minutes_since(ad.created)
     age = f"vor {minutes} Minuten" if minutes is not None else "Einstellzeitpunkt unbekannt"
     score = f"-{hit.deal_score:.0f} % unter Median" if hit.deal_score is not None else "-"
+    net = getattr(hit, "expected_profit", None)
+    net_line = f"Erwarteter Netto-Gewinn: +{net:.2f} EUR\n" if net is not None else ""
     old = f" (vorher: {format_price(hit.old_price)})" if hit.kind == "price_drop" else ""
     kind = "Preissenkung" if hit.kind == "price_drop" else "Neue Anzeige"
     return (f"{kind}: {ad.title}\n"
             f"Preis: {format_price(ad.price)}{old}\n"
             f"Deal-Score: {score}\n"
+            f"{net_line}"
             f"Eingestellt {age}")
 
 

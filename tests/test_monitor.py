@@ -92,13 +92,17 @@ def test_is_alarm_relevant():
     from willhaben_dealbot.monitor import Hit
     from willhaben_dealbot.api import Ad
     ad = Ad(ad_id="1", title="t", price=400.0, created=None, url="u")
-    assert is_alarm_relevant(Hit(kind="price_drop", ad=ad, profile="p"), 35.0) is True
-    assert is_alarm_relevant(Hit(kind="new", ad=ad, profile="p", deal_score=40.0), 35.0) is True
-    assert is_alarm_relevant(Hit(kind="new", ad=ad, profile="p", deal_score=10.0), 35.0) is False
-    assert is_alarm_relevant(Hit(kind="new", ad=ad, profile="p", deal_score=None), 35.0) is False
+    assert is_alarm_relevant(Hit(kind="price_drop", ad=ad, profile="p"), 35.0, sample_size=25) is True
+    assert is_alarm_relevant(Hit(kind="new", ad=ad, profile="p", deal_score=40.0), 35.0, sample_size=25) is True
+    assert is_alarm_relevant(Hit(kind="new", ad=ad, profile="p", deal_score=10.0), 35.0, sample_size=25) is False
+    assert is_alarm_relevant(Hit(kind="new", ad=ad, profile="p", deal_score=None), 35.0, sample_size=25) is False
+    # sample_size < 20: nie alarmieren, egal welcher Score
+    assert is_alarm_relevant(Hit(kind="price_drop", ad=ad, profile="p"), 35.0, sample_size=2) is False
+    assert is_alarm_relevant(Hit(kind="new", ad=ad, profile="p", deal_score=90.0), 0.0, sample_size=2) is False
 
 
-def test_run_once_alerts_only_good_deals(conn, cfg, make_ad, now):
+def test_run_once_alerts_only_good_deals(conn, cfg, make_ad, now, seed_stats):
+    seed_stats("iphone", 25, 1000.0)
     sent = []
 
     class FakeNotifier:
@@ -112,10 +116,11 @@ def test_run_once_alerts_only_good_deals(conn, cfg, make_ad, now):
     assert sent[0].median == 1000.0
     stat = monitor.db_module.get_price_stat(conn, "iphone")
     assert stat["median"] == 1000.0
-    assert stat["sample_size"] == 3
+    assert stat["sample_size"] == 28
 
 
-def test_run_once_price_drop_always_alerts(conn, cfg, make_ad, now):
+def test_run_once_price_drop_always_alerts(conn, cfg, make_ad, now, seed_stats):
+    seed_stats("iphone", 25, 500.0)
     sent = []
 
     class FakeNotifier:
@@ -129,7 +134,8 @@ def test_run_once_price_drop_always_alerts(conn, cfg, make_ad, now):
     assert [h.kind for h in sent] == ["price_drop"]
 
 
-def test_no_repeat_alarm_within_24h(conn, cfg, make_ad, now):
+def test_no_repeat_alarm_within_24h(conn, cfg, make_ad, now, seed_stats):
+    seed_stats("iphone", 25, 500.0)
     sent = []
 
     class FakeNotifier:
@@ -148,9 +154,10 @@ def test_no_repeat_alarm_within_24h(conn, cfg, make_ad, now):
     assert [h.kind for h in sent] == ["price_drop", "price_drop"]
 
 
-def test_silent_failure_warns_after_2h_without_results(conn, cfg, make_ad, now):
+def test_silent_failure_warns_after_2h_without_results(conn, cfg, make_ad, now, seed_stats):
     from datetime import timedelta
     from willhaben_dealbot import monitor
+    seed_stats("iphone", 25, 500.0)
     monitor.scan_profile(conn, cfg.profiles[0], [make_ad("1", price=500.0)], now)
     monitor.refresh_price_stats(conn, "iphone", now)
     warnings = []
@@ -170,7 +177,8 @@ def test_silent_failure_not_triggered_without_median(conn, cfg, now):
     assert not any("liefert seit" in w for w in warnings)
 
 
-def test_alerts_capped_per_run(conn, cfg, make_ad, now):
+def test_alerts_capped_per_run(conn, cfg, make_ad, now, seed_stats):
+    seed_stats("iphone", 25, 1000.0)
     sent = []
 
     class FakeNotifier:
@@ -180,7 +188,6 @@ def test_alerts_capped_per_run(conn, cfg, make_ad, now):
     # 8 Deals auf einmal, Schwelle 0 -> alle relevant, nur Top 5 nach Score gemeldet
     cfg.profiles[0].deal_threshold_percent = -100.0
     ads = [make_ad(str(i), price=100.0 + i) for i in range(8)]
-    monitor.db_module.insert_price_stat(conn, "iphone", 1000.0, 8, now)
     warnings = []
     monitor.run_once(cfg, conn, lambda p: ads, notifier=FakeNotifier(), now=now, warnings=warnings)
     assert len(sent) == monitor.MAX_ALERTS_PER_RUN

@@ -16,7 +16,8 @@ def _entry(ad_id, title, price, created="2025-01-10T11:30:00Z"):
     return {"id": ad_id, "title": title, "price": price, "created": created}
 
 
-def test_smoke_full_cycle(conn, cfg, now):
+def test_smoke_full_cycle(conn, cfg, now, seed_stats):
+    seed_stats("iphone", 25, 800.0)
     sent = []
 
     class FakeNotifier:
@@ -38,13 +39,16 @@ def test_smoke_full_cycle(conn, cfg, now):
     warnings = []
     r1 = monitor.run_once(cfg, conn, fake_search, notifier=FakeNotifier(), now=now, warnings=warnings)
     assert [h.ad.ad_id for h in r1["iphone"] if h.kind == "new"] == ["1", "2"]  # "defekt" ausgeschlossen
-    assert sent == []  # Score 21% < 35% -> kein Alarm
+    # Score 18.75% < 35%, ABER erwarteter Netto = 800*0.9-650-5 = 65 EUR >= 30 -> Alarm via EUR-Regel
+    assert [h.ad.ad_id for h in sent] == ["2"]
+    assert sent[0].expected_profit == 65.0
 
     warnings.clear()
     r2 = monitor.run_once(cfg, conn, fake_search, notifier=FakeNotifier(), now=now + timedelta(minutes=5),
                            warnings=warnings)
     assert [h.kind for h in r2["iphone"]] == ["price_drop"]
-    assert sent[-1].kind == "price_drop" and sent[-1].old_price == 650.0
+    assert r2["iphone"][0].old_price == 650.0
+    assert len(sent) == 1  # 24h-Cooldown: dieselbe Anzeige nicht erneut alarmiert
 
     warnings.clear()
     r3 = monitor.run_once(cfg, conn, fake_search, notifier=FakeNotifier(), now=now + timedelta(minutes=10),
@@ -63,9 +67,9 @@ def test_smoke_full_cycle(conn, cfg, now):
     assert monitor.should_run(conn, "iphone", 180, now + timedelta(minutes=20)) is False
     assert monitor.should_run(conn, "iphone", 180, now + timedelta(minutes=45)) is True
 
-    # DB konsistent: 2 Anzeigen, Events protokolliert
-    assert len(db_module.list_ads(conn)) == 2
-    events = conn.execute("SELECT kind FROM events ORDER BY id").fetchall()
+    # DB konsistent: 2 echte + 25 geseedete Anzeigen, Events protokolliert
+    assert len(db_module.list_ads(conn)) == 27
+    events = conn.execute("SELECT kind FROM events WHERE ad_id NOT LIKE 'seed%' ORDER BY id").fetchall()
     assert [e["kind"] for e in events] == ["new", "new", "price_drop"]
 
 

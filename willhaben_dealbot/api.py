@@ -392,6 +392,16 @@ def search_ads(profile, get_json=None) -> list[Ad]:
     return search_ads_page(profile, page=1, get_json=get_json)
 
 
+def _dedup(ads: list[Ad]) -> list[Ad]:
+    """Seitenuebergreifende Duplikate (kaputter page-Parameter) verwerfen."""
+    seen, out = set(), []
+    for ad in ads:
+        if ad.ad_id not in seen:
+            seen.add(ad.ad_id)
+            out.append(ad)
+    return out
+
+
 def search_ads_paged(profile, max_ads: int = 300, get_json=None, progress=None,
                      max_workers: int = 3) -> list[Ad]:
     """Seiten parallel laden (default 3 Worker). Seiten-Fehler werden gezählt; bei
@@ -410,7 +420,7 @@ def search_ads_paged(profile, max_ads: int = 300, get_json=None, progress=None,
             page += 1
             if progress is not None:
                 progress(min(len(ads), max_ads), max_ads)
-        return ads[:max_ads]
+        return _dedup(ads)[:max_ads]
 
     if max_workers <= 1:
         return fetch_sequential()
@@ -432,6 +442,7 @@ def search_ads_paged(profile, max_ads: int = 300, get_json=None, progress=None,
                     progress(min(len(ads), max_ads), max_ads)
     except Exception:
         return fetch_sequential()
+    ads = _dedup(ads)
     if failures and failures / max_pages > 0.10:
         return fetch_sequential()
     return ads[:max_ads] if ads else fetch_sequential()

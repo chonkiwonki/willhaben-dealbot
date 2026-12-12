@@ -22,5 +22,6 @@ def test_selftest_no_ntfy(cfg):
     cfg.ntfy_topic = ""
     cfg.profiles = []
     results = run_selftest(cfg, api_check=lambda: None)
-    assert results["ntfy"][0] is False
+    assert results["ntfy"][0] is True  # leerer Topic ist kein Fehler, sondern klarer Hinweis
+    assert "nur Windows-Toast" in results["ntfy"][1]
     assert results["config"][0] is False

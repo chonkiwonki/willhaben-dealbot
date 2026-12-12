@@ -85,3 +85,15 @@ def search_payload():
             },
         ]
     }
+
+
+@pytest.fixture
+def seed_stats(conn, now):
+    """Seedet n Anzeigen + price_stat mit sample_size=n fuer ein Profil (ab >= MIN_SAMPLE_FOR_SCORE)."""
+    def _seed(profile_name="iphone", n=25, price=1000.0):
+        for i in range(n):
+            ad = Ad(ad_id=f"seed{i}", title=f"iPhone 14 seed {i}", price=price,
+                    created=now, url="https://www.willhaben.at/iad/seed")
+            db_module.insert_ad(conn, ad, profile_name, now)
+        db_module.insert_price_stat(conn, profile_name, price, n, now)
+    return _seed
