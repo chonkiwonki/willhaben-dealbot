@@ -9,7 +9,7 @@ sound_enabled = nein
 sound_volume = 40
 min_interval_seconds = 200
 db_path = meine.db
-default_exclude_keywords = defekt, ersatzteil, tausch, bastler
+default_exclude_keywords = defekt, ersatzteil, tausch, bastler, zu verschenken, huelle, huelse, case, cover, panzerglas, displayschutz, schutzglas, bumper, skin, aufkleber, etui
 
 [search:iphone]
 keywords = iphone 14
@@ -49,7 +49,7 @@ def test_load_config_parses_defaults_and_profiles(tmp_path):
     assert iphone.exclude_keywords == ["defekt", "gesperrt", "tauschen"]
     assert iphone.bundesland == "Wien"
     assert iphone.deal_threshold_percent == 20.0
-    assert cfg.default_exclude_keywords == ["defekt", "ersatzteil", "tausch", "bastler"]
+    assert "huelle" in cfg.default_exclude_keywords and "zu verschenken" in cfg.default_exclude_keywords
 
     rad = cfg.profiles[1]
     assert rad.price_min is None
@@ -76,7 +76,7 @@ def test_save_config_roundtrip(tmp_path):
     assert reloaded.ntfy_topic == "willhaben-dana-x7k2p"
     assert reloaded.sound_enabled is False
     assert reloaded.sound_volume == 40
-    assert reloaded.default_exclude_keywords == ["defekt", "ersatzteil", "tausch", "bastler"]
+    assert "huelle" in reloaded.default_exclude_keywords
     names = [p.name for p in reloaded.profiles]
     assert names == ["iphone", "rad", "neu"]
     neu = reloaded.profiles[2]
@@ -103,4 +103,4 @@ def test_profile_without_keywords_is_skipped(tmp_path):
     cfg = load_config(path)
     assert cfg.profiles == []
     assert cfg.min_interval_seconds == 60
-    assert cfg.default_exclude_keywords == ["defekt", "ersatzteil", "tausch", "bastler"]
+    assert "huelle" in cfg.default_exclude_keywords and "zu verschenken" in cfg.default_exclude_keywords

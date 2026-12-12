@@ -210,6 +210,8 @@ def _parse_ad(entry: dict) -> Ad | None:
     if raw_price is None:
         raw_price = attrs.get("PRICE")
     price = _parse_price(raw_price)
+    if price is not None and price <= 0:
+        price = None  # 0 EUR / gratis = kein Preis (kein Super-Deal, kein Median-Einfluss)
     raw_created = (entry.get("created") or entry.get("publishDate") or entry.get("publishedAt")
                    or entry.get("createdAt") or attrs.get("CHANGED_String") or attrs.get("CHANGED"))
     created = parse_created(raw_created)
@@ -316,7 +318,7 @@ def _extract_ad_lists_from_html(html: str):
                 value = json.loads(raw)
             except json.JSONDecodeError:
                 continue
-            if isinstance(value, list) and value and all(isinstance(v, dict) for v in value):
+            if isinstance(value, list):
                 return value
     return None
 
@@ -335,16 +337,23 @@ def search_ads_page(profile, page: int = 1, get_json=None) -> list[Ad]:
     if get_json is None:
         def get_json():
             errors = []
+            base = SEARCH_PAGE_URL
+            if getattr(profile, "category_path", ""):
+                base = f"{SEARCH_PAGE_URL}/{profile.category_path}"
             html_param_sets = [
                 {"keyword": profile.keywords, "page": page, "rows": ROWS_PER_PAGE},
                 {"keyword": profile.keywords, "page": page},
                 {"keyword": profile.keywords},
             ]
+            if profile.price_min is not None:
+                html_param_sets[0]["price_from"] = profile.price_min
+            if profile.price_max is not None:
+                html_param_sets[0]["price_to"] = profile.price_max
             if profile.category_id:
                 html_param_sets[0]["categoryId"] = profile.category_id
             for html_params in html_param_sets:
                 try:
-                    html = http_get_text(SEARCH_PAGE_URL, params=html_params)
+                    html = http_get_text(base, params=html_params)
                     return parse_search_html(html)
                 except ApiError as exc:
                     errors.append(str(exc))

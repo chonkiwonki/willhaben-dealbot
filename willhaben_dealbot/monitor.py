@@ -24,13 +24,42 @@ class Hit:
     median: float | None = None
 
 
+_UMLAUT_MAP = str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue", "ß": "ss", "Ä": "ae", "Ö": "oe", "Ü": "ue"})
+
+
+def normalize_text(text: str) -> str:
+    """case-insensitive + Umlaut-Normalisierung (hülle -> huelle), damit Ausschlusswörter sicher matchen."""
+    return (text or "").lower().translate(_UMLAUT_MAP)
+
+
 def effective_exclude_keywords(profile, cfg) -> list[str]:
     return list(cfg.default_exclude_keywords) + list(profile.exclude_keywords)
 
 
 def matches_excludes(text: str, exclude_keywords: list[str]) -> bool:
-    lowered = text.lower()
-    return any(word and word in lowered for word in exclude_keywords)
+    lowered = normalize_text(text)
+    return any(word and normalize_text(word) in lowered for word in exclude_keywords)
+
+
+def keyword_in_title(keywords: str, title: str) -> bool:
+    """Titel-Relevanz: Keyword (Phrase oder alle Wörter) muss im TITEL vorkommen."""
+    kw = normalize_text(keywords).strip()
+    t = normalize_text(title)
+    if not kw:
+        return True
+    if kw in t:
+        return True
+    return all(word in t for word in kw.split())
+
+
+def in_price_range(price: float | None, price_min: float | None, price_max: float | None) -> bool:
+    if price is None:
+        return True  # Vb/gratis/kein Preis wird separat behandelt
+    if price_min is not None and price < price_min:
+        return False
+    if price_max is not None and price > price_max:
+        return False
+    return True
 
 
 def ad_text(ad: Ad) -> str:
@@ -106,12 +135,19 @@ def alert_cooled_down(conn, ad_id: str, now: datetime,
 
 
 def scan_profile(conn, profile, ads: list[Ad], now: datetime,
-                 extra_exclude: list[str] | None = None) -> list[Hit]:
+                 extra_exclude: list[str] | None = None,
+                 filter_log: list | None = None) -> list[Hit]:
     excludes = list(profile.exclude_keywords) + list(extra_exclude or [])
     hits: list[Hit] = []
+    skipped_price = 0
     for ad in ads:
         if matches_excludes(ad_text(ad), excludes):
             continue
+        if not keyword_in_title(profile.keywords, ad.title):
+            continue  # Zubehör etc.: Keyword nur in Beschreibung reicht nicht
+        if not in_price_range(ad.price, profile.price_min, profile.price_max):
+            skipped_price += 1
+            continue  # serverseitiger Preisfilter nicht wirksam -> strikt clientseitig
         existing = db_module.get_ad(conn, ad.ad_id)
         if existing is None:
             db_module.insert_ad(conn, ad, profile.name, now)
@@ -126,6 +162,8 @@ def scan_profile(conn, profile, ads: list[Ad], now: datetime,
                 hits.append(Hit(kind="price_drop", ad=ad, profile=profile.name, old_price=old_price))
             elif ad.price is not None and old_price is None:
                 db_module.update_price(conn, ad.ad_id, ad.price, now)
+    if skipped_price and filter_log is not None:
+        filter_log.append(f"Profil {profile.name}: {skipped_price} Anzeigen clientseitig wegen Preisfenster verworfen (Serverfilter unwirksam)")
     return hits
 
 
@@ -187,6 +225,22 @@ def calibration_hint(real_deals: int, total_feedback: int) -> str:
     return "✅ Schwelle passt"
 
 
+def recompute_price_stats(conn, now: datetime) -> dict[str, tuple[float | None, float | None]]:
+    """Median je Profil aus gültigen Anzeigen (price IS NOT NULL, > 0) neu berechnen.
+    Rückgabe: profil -> (alter Median, neuer Median)."""
+    result = {}
+    profiles = [r["profile"] for r in conn.execute("SELECT DISTINCT profile FROM ads").fetchall()]
+    for name in profiles:
+        old = db_module.get_price_stat(conn, name)
+        old_median = old["median"] if old else None
+        prices = db_module.profile_prices(conn, name)
+        prices = [p for p in prices if p is not None and p > 0]
+        median = statistics.median(prices) if prices else None
+        db_module.insert_price_stat(conn, name, median, len(prices), now)
+        result[name] = (old_median, median)
+    return result
+
+
 def maybe_cleanup(conn, now: datetime, interval_seconds: int = 7 * 24 * 3600) -> None:
     """Weekly-Job: events/ads älter als 90 Tage löschen."""
     raw = db_module.get_state(conn, "last_cleanup")
@@ -237,7 +291,8 @@ def run_once(cfg, conn, search_fn, notifier=None, now: datetime | None = None,
         warning = check_silent_failure(conn, profile.name, len(ads), now)
         if warning and warnings is not None:
             warnings.append(warning)
-        hits = scan_profile(conn, profile, ads, now, extra_exclude=cfg.default_exclude_keywords)
+        hits = scan_profile(conn, profile, ads, now, extra_exclude=cfg.default_exclude_keywords,
+                            filter_log=warnings)
         median, _sample_size = refresh_price_stats(conn, profile.name, now)
         for hit in hits:
             hit.median = median

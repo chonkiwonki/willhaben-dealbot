@@ -29,6 +29,16 @@ Die `config.ini` bleibt als **optionale Feinjustierung** (z. B. Kategorie-IDs, D
 4. **Wann kommt der erste Deal-Alert?** In aktiven Kategorien (iPhone, LEGO Technic, PS5) realistisch **innerhalb von Stunden**. Manche Profile melden tagelang nichts — das ist normal, wenn der Markt gerade keine Ausreißer hat.
 5. **Kette testweise prüfen:** Schwelle eines Profils in der GUI oder `config.ini` vorübergehend senken (z. B. auf 5 %), dann erscheinen auch durchschnittliche Angebote als Deal — danach wieder zurückstellen.
 
+## Warum sehe ich keine Zubehör-Treffer mehr?
+
+Die Relevanz-Regeln greifen auf vier Ebenen:
+1. **Kategorie serverseitig:** jedes Profil hat `category_path` (z. B. `smartphones-handys-2722`) — die Suche läuft direkt in dieser Kategorie, Zubehör-Kategorien (z. B. `zubehoer-handy-telefonie-2750`) kommen gar nicht erst zurück.
+2. **Preis serverseitig + clientseitig:** `price_from`/`price_to` in der Such-URL; zusätzlich strikter Client-Filter nach dem Parsen (im Log vermerkt, falls der Serverfilter nicht wirkt).
+3. **Ausschlusswörter:** global `default_exclude_keywords` (inkl. huelle/huelse/case/panzerglas/etui/zu verschenken ...) + pro Profil; Matching case-insensitiv mit Umlaut-Normalisierung (hülle = huelle).
+4. **Keyword im Titel:** das Such-Keyword muss im **Titel** stehen — „Zubehör Set … passend für iPhone 13“ (nur Beschreibung) fällt raus. Gratis/0 € und „zu verschenken“ sind generell kein Preis (kein Alert, kein Deal-Score, kein Median-Einfluss).
+
+Alte Mediane ggf. neu berechnen: `python dealbot.py recalc-medians` (zeigt Vorher/Nachher je Profil).
+
 ## Wie es funktioniert
 
 - Die JSON-Endpunkte der willhaben-Weboberfläche werden abgefragt (Suche mit Keyword, Kategorie, Preisbereich, Bundesland; Anzeigen-Details über `publicapi.willhaben.at`).

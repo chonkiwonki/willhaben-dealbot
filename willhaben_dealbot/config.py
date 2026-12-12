@@ -50,7 +50,9 @@ def bundled_file(name: str) -> Path:
 
 
 DEFAULT_DEAL_THRESHOLD_PERCENT = 35.0
-BUILTIN_EXCLUDE_KEYWORDS = ["defekt", "ersatzteil", "tausch", "bastler"]
+BUILTIN_EXCLUDE_KEYWORDS = ["defekt", "ersatzteil", "tausch", "bastler", "zu verschenken",
+                            "huelle", "huelse", "case", "cover", "panzerglas", "displayschutz",
+                            "schutzglas", "bumper", "skin", "aufkleber", "etui"]
 
 
 @dataclass
@@ -58,6 +60,7 @@ class SearchProfile:
     name: str
     keywords: str
     category_id: str = ""
+    category_path: str = ""  # z. B. "smartphones-handys-2722" - Kategorie als URL-Pfad (serverseitiger Filter)
     price_min: float | None = None
     price_max: float | None = None
     exclude_keywords: list[str] = field(default_factory=list)
@@ -136,6 +139,7 @@ def load_config(path: str | Path) -> Config:
             name=name,
             keywords=opts.get("keywords", "").strip(),
             category_id=opts.get("category_id", "").strip(),
+            category_path=opts.get("category_path", "").strip(),
             price_min=_parse_optional_float(opts.get("price_min", "")),
             price_max=_parse_optional_float(opts.get("price_max", "")),
             exclude_keywords=_parse_keyword_list(opts.get("exclude_keywords", "")),
@@ -164,6 +168,7 @@ def save_config(cfg: Config, path: str | Path) -> None:
         parser[f"search:{profile.name}"] = {
             "keywords": profile.keywords,
             "category_id": profile.category_id,
+            "category_path": profile.category_path,
             "price_min": "" if profile.price_min is None else str(profile.price_min),
             "price_max": "" if profile.price_max is None else str(profile.price_max),
             "exclude_keywords": ", ".join(profile.exclude_keywords),

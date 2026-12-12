@@ -68,6 +68,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("test-notify", help="Testnachricht über alle aktiven Kanäle senden")
     sub.add_parser("list", help="Gespeicherte Anzeigen anzeigen")
+    sub.add_parser("recalc-medians", help="Mediane aus gültigen Anzeigen (Preis > 0) neu berechnen")
     return parser
 
 
@@ -155,6 +156,12 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_test_notify(cfg, args)
     if args.command == "list":
         return cmd_list(cfg, args)
+    if args.command == "recalc-medians":
+        from .monitor import recompute_price_stats
+        conn = db_module.connect(_resolve_db_path(cfg, args))
+        for name, (old, new) in recompute_price_stats(conn, db_module.utcnow()).items():
+            print(f"[{name}] Median vorher: {old} -> nachher: {new}")
+        return 0
     return 2
 
 

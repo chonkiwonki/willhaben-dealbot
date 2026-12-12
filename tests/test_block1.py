@@ -53,11 +53,12 @@ def test_level_e_html_without_ads_raises():
 def test_no_duplicate_alert_on_level_change(conn, cfg, make_ad, now):
     """Gleiche Anzeige über verschiedene Parser-Stufen darf nicht zweimal 'neu' melden."""
     p = cfg.profiles[0]
+    p.keywords = "iPhone 13"
     payload_a = {"advertSummaryList": {"advertSummary": [
         {"id": "42",
-         "attributes": {"attribute": [{"name": "TITLE", "values": ["A"]},
+         "attributes": {"attribute": [{"name": "TITLE", "values": ["iPhone 13"]},
                                       {"name": "PRICE", "values": ["100"]}]}}]}}
-    payload_b = {"adsListAd": [{"id": 42, "title": "A", "price": 100.0}]}
+    payload_b = {"adsListAd": [{"id": 42, "title": "iPhone 13", "price": 100.0}]}
     seen = []
     monitor.run_once(cfg, conn, lambda prof: api.parse_search_response(payload_a),
                      now=now, warnings=seen)
