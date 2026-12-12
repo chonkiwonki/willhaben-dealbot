@@ -126,3 +126,31 @@ def test_fetch_with_backoff_gives_up():
 
 def test_user_agent_is_identifiable():
     assert "willhaben-dealbot" in api.USER_AGENT
+
+
+def test_parse_search_html_next_data():
+    import json
+    payload = {"props": {"pageProps": {"searchResult": {"adsListAd": [
+        {"id": 555, "title": "iPhone 14", "price": 399.0, "created": "2025-01-10T10:00:00Z"}]}}}}
+    html = f'<html><script id="__NEXT_DATA__" type="application/json">{json.dumps(payload)}</script></html>'
+    ads = api.parse_search_html(html)
+    assert len(ads) == 1 and ads[0].ad_id == "555" and ads[0].price == 399.0
+
+
+def test_parse_search_html_without_next_data_raises():
+    from willhaben_dealbot.api import UnexpectedSchemaError
+    with pytest.raises(UnexpectedSchemaError):
+        api.parse_search_html("<html><body>404</body></html>")
+
+
+def test_search_ads_page_falls_back_to_html(profile, monkeypatch):
+    import json as _json
+    html_payload = {"adsListAd": [{"id": 9, "title": "via HTML", "price": 5.0}]}
+    html = f'<script id="__NEXT_DATA__" type="application/json">{_json.dumps(html_payload)}</script>'
+    monkeypatch.setattr(api.time, "sleep", lambda s: None)
+    monkeypatch.setattr(api, "http_get_json",
+                        lambda url, params=None, timeout=30: (_ for _ in ()).throw(
+                            api.ApiError("HTTP 404 (https://www.willhaben.at)")))
+    monkeypatch.setattr(api, "http_get_text", lambda url, params=None, timeout=30: html)
+    ads = api.search_ads_page(profile)
+    assert ads and ads[0].ad_id == "9" and ads[0].title == "via HTML"

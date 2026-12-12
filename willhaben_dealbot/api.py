@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 
 USER_AGENT = "willhaben-dealbot/1.0 (privater willhaben.at Preis-Monitor; lokaler Nutzer)"
 SEARCH_URL = "https://www.willhaben.at/iapi/search"
+SEARCH_PAGE_URL = "https://www.willhaben.at/iad/kaufen-und-verkaufen/marktplatz"
 AD_DETAIL_URL = "https://publicapi.willhaben.at/api/v1.0/adDetail/{ad_id}"
 AD_PAGE_URL = "https://www.willhaben.at/iad/{ad_id}"
 
@@ -164,34 +165,92 @@ def _parse_ad(entry: dict) -> Ad | None:
     return Ad(ad_id=ad_id, title=title, price=price, created=created, url=url, description=description)
 
 
+def _find_ad_list(node):
+    """Rekursiv in einem JSON-Baum nach einer Anzeigenliste suchen (auch in __NEXT_DATA__)."""
+    if isinstance(node, dict):
+        for key in LIST_KEYS:
+            value = node.get(key)
+            if isinstance(value, list) and value and all(isinstance(v, dict) for v in value):
+                return value
+        for value in node.values():
+            found = _find_ad_list(value)
+            if found is not None:
+                return found
+    elif isinstance(node, list):
+        for item in node:
+            found = _find_ad_list(item)
+            if found is not None:
+                return found
+    return None
+
+
 def parse_search_response(data) -> list[Ad]:
     if not isinstance(data, dict):
         raise UnexpectedSchemaError(f"API-Antwort ist kein JSON-Objekt: {type(data).__name__}")
-    candidates = [data]
-    if isinstance(data.get("result"), dict):
-        candidates.append(data["result"])
     entries = None
-    for candidate in candidates:
-        for key in LIST_KEYS:
-            if key in candidate:
-                value = candidate[key]
-                if not isinstance(value, list):
-                    raise UnexpectedSchemaError(f"Feld '{key}' ist keine Liste (API-Struktur geaendert?)")
-                entries = value
-                break
-        if entries is not None:
+    for key in LIST_KEYS:
+        if key in data:
+            value = data[key]
+            if not isinstance(value, list):
+                raise UnexpectedSchemaError(f"Feld '{key}' ist keine Liste (API-Struktur geaendert?)")
+            entries = value
             break
+    if entries is None:
+        entries = _find_ad_list(data)
     if entries is None:
         raise UnexpectedSchemaError("kein bekanntes Ergebnisfeld in der API-Antwort (Struktur geaendert?)")
     ads = [ad for ad in (_parse_ad(entry) for entry in entries if isinstance(entry, dict)) if ad]
     return ads
 
 
+def http_get_text(url: str, params: dict | None = None, timeout: int = DEFAULT_TIMEOUT) -> str:
+    if params:
+        url = f"{url}?{urllib.parse.urlencode(params)}"
+    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "text/html"})
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            return response.read().decode("utf-8", errors="replace")
+    except urllib.error.HTTPError as exc:
+        raise ApiError(f"HTTP {exc.code} ({short_url(url)})") from exc
+    except urllib.error.URLError as exc:
+        raise ApiError(f"Netzwerkfehler ({short_url(url)}): {exc.reason}") from exc
+
+
+_NEXT_DATA_RE = None
+
+
+def parse_search_html(html: str) -> list[Ad]:
+    """Extrahiert die Anzeigenliste aus der __NEXT_DATA__-JSON der öffentlichen Suchseite."""
+    global _NEXT_DATA_RE
+    if _NEXT_DATA_RE is None:
+        import re
+        _NEXT_DATA_RE = re.compile(
+            r'<script[^>]+id=["\']__NEXT_DATA__["\'][^>]*>(.*?)</script>', re.DOTALL)
+    match = _NEXT_DATA_RE.search(html)
+    if not match:
+        raise UnexpectedSchemaError("kein __NEXT_DATA__ in der Suchseite gefunden")
+    try:
+        data = json.loads(match.group(1))
+    except json.JSONDecodeError as exc:
+        raise UnexpectedSchemaError(f"__NEXT_DATA__ ist kein gültiges JSON: {exc}") from exc
+    return parse_search_response(data)
+
+
 def search_ads_page(profile, page: int = 1, get_json=None) -> list[Ad]:
     params = build_search_params(profile, page=page)
     if get_json is None:
-        get_json = lambda: http_get_json(SEARCH_URL, params=params)
+        def get_json():
+            try:
+                return http_get_json(SEARCH_URL, params=params)
+            except ApiError:
+                html_params = {"keyword": profile.keywords, "page": page, "rows": ROWS_PER_PAGE}
+                if profile.category_id:
+                    html_params["categoryId"] = profile.category_id
+                html = http_get_text(SEARCH_PAGE_URL, params=html_params)
+                return parse_search_html(html)
     data = fetch_with_backoff(get_json)
+    if isinstance(data, list):
+        return data
     return parse_search_response(data)
 
 
