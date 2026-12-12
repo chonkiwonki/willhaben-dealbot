@@ -375,9 +375,9 @@ class DealbotApp(ctk.CTk if ctk else object):
         table_frame.grid_rowconfigure(0, weight=1)
         columns = ("zeit", "titel", "profil", "preis", "score", "gewinn", "risiko", "fb")
         self.deal_tree = ttk.Treeview(table_frame, columns=columns, show="headings")
-        for col, text, width in [("zeit", "Zeit", 105), ("titel", "Titel", 260), ("profil", "Profil", 100),
-                                 ("preis", "Preis", 80), ("score", "Score", 65), ("gewinn", "EUR-Gewinn (erw.)", 135),
-                                 ("risiko", "Risiko", 70), ("fb", "Feedback", 100)]:
+        for col, text, width in [("zeit", "Zeit", 95), ("titel", "Titel", 200), ("profil", "Profil", 90),
+                                 ("preis", "Preis", 75), ("score", "Score", 55), ("gewinn", "EUR-Gewinn", 95),
+                                 ("risiko", "Risiko", 55), ("fb", "Notes", 60)]:
             self.deal_tree.heading(col, text=text, command=lambda c=col: self._sort_deals(c))
             self.deal_tree.column(col, width=width, anchor="w",
                                   stretch=(col == "titel"))  # Titel dehnt sich proportional
@@ -470,7 +470,7 @@ class DealbotApp(ctk.CTk if ctk else object):
                 tags.append("risk")
             iid = self.deal_tree.insert("", "end", values=(r["zeit"], r["titel"], r["profil"],
                                                            r["preis"], r["score"], r["gewinn"], r["risiko_txt"], r["fb"]),
-                                        tags=tuple(tags) or None)
+                                        tags=tuple(tags))  # leeres Tupel ist ok, None wuerde werfen
             self.deal_urls[iid] = r["url"]
             r["iid"] = iid
 
