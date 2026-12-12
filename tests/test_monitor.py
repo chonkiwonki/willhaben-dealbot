@@ -179,7 +179,7 @@ def test_alerts_capped_per_run(conn, cfg, make_ad, now):
 
     # 8 guenstige Deals auf einmal -> nur Top 5 nach Score gemeldet
     ads = [make_ad(str(i), price=100.0 + i) for i in range(8)]
-    db_module.insert_price_stat(conn, "iphone", 1000.0, 8, now)
+    monitor.db_module.insert_price_stat(conn, "iphone", 1000.0, 8, now)
     warnings = []
     monitor.run_once(cfg, conn, lambda p: ads, notifier=FakeNotifier(), now=now, warnings=warnings)
     assert len(sent) == monitor.MAX_ALERTS_PER_RUN
