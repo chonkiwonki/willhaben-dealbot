@@ -1,0 +1,9 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.exe
+/dist/
+/build/
+*.spec
+data/
+config.ini
