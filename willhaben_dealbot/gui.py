@@ -158,8 +158,12 @@ class DealbotApp(ctk.CTk if ctk else object):
         ctk.set_appearance_mode("dark")
         ctk.set_default_color_theme("blue")
         self.title("willhaben-dealbot")
-        self.geometry("1100x700")
-        self.minsize(900, 560)
+        self.geometry("1280x760")
+        self.minsize(1000, 600)
+        try:
+            self.iconbitmap(str(bundled_file("icon.ico")))
+        except Exception:
+            pass
         self.header_font = ctk.CTkFont(size=20, weight="bold")
         self.mono_font = ctk.CTkFont(family="Consolas", size=11)
         self.base_font = ctk.CTkFont(size=13)
@@ -205,26 +209,28 @@ class DealbotApp(ctk.CTk if ctk else object):
         sidebar = ctk.CTkFrame(self, width=220, corner_radius=0, fg_color="#171717")
         sidebar.grid(row=0, column=0, rowspan=2, sticky="nsew")
         sidebar.grid_propagate(False)
-        ctk.CTkLabel(sidebar, text="🛒 dealbot", font=ctk.CTkFont(size=24, weight="bold")
-                     ).pack(pady=(22, 2), padx=18, anchor="w")
+        logo_frame = ctk.CTkFrame(sidebar, fg_color="transparent")
+        logo_frame.pack(pady=(20, 2), padx=18, anchor="w")
+        try:
+            from PIL import Image
+            logo_img = ctk.CTkImage(light_image=Image.open(str(bundled_file("icon.ico"))),
+                                    size=(40, 40))
+            ctk.CTkLabel(logo_frame, text="", image=logo_img).pack(side="left", padx=(0, 10))
+        except Exception:
+            pass
+        ctk.CTkLabel(logo_frame, text="dealbot", font=ctk.CTkFont(size=26, weight="bold")
+                     ).pack(side="left")
         ctk.CTkLabel(sidebar, text="willhaben Preis-Monitor", font=ctk.CTkFont(size=11),
                      text_color="#777777").pack(padx=18, anchor="w", pady=(0, 14))
         self.nav_buttons = {}
-        for key, label in [("deals", "📊  Deals"), ("profiles", "🔍  Suchprofile"), ("stats", "📈  Statistik")]:
+        for key, label in [("deals", "📊  Deals"), ("profiles", "🔍  Suchprofile"),
+                           ("stats", "📈  Statistik"), ("settings", "⚙️  Einstellungen")]:
             btn = ctk.CTkButton(sidebar, text=label, width=188, height=42, corner_radius=8,
                                 fg_color="transparent", hover_color="#2b2b2b",
                                 font=self.base_font, anchor="w",
                                 command=lambda k=key: self._show_tab(k))
             btn.pack(pady=3, padx=14)
             self.nav_buttons[key] = btn
-        ctk.CTkFrame(sidebar, height=1, fg_color="#333333").pack(fill="x", pady=12, padx=14)
-        ctk.CTkLabel(sidebar, text="EINSTELLUNGEN", font=ctk.CTkFont(size=10, weight="bold"),
-                     text_color="#777777").pack(padx=18, anchor="w")
-        self.sound_var = ctk.BooleanVar(value=self.cfg.sound_enabled)
-        ctk.CTkCheckBox(sidebar, text="🔊 Akustik-Alert", variable=self.sound_var,
-                        command=self._save_settings, font=self.base_font).pack(padx=18, pady=(6, 0), anchor="w")
-        ctk.CTkLabel(sidebar, text="Windows-Systemsound\nLautstärke via Windows", font=ctk.CTkFont(size=10),
-                     text_color="#666666", justify="left").pack(padx=18, pady=(2, 0), anchor="w")
 
         header = ctk.CTkFrame(self, height=64, corner_radius=0, fg_color="transparent")
         header.grid(row=0, column=1, sticky="ew", padx=16, pady=(12, 4))
@@ -235,18 +241,13 @@ class DealbotApp(ctk.CTk if ctk else object):
         self.start_btn.pack(side="left", padx=(0, 14))
         status_box = ctk.CTkFrame(header, fg_color="transparent")
         status_box.pack(side="left")
-        self.status_label = ctk.CTkLabel(status_box, text="Status: gestoppt",
-                                         font=ctk.CTkFont(size=14, weight="bold"))
+        self.status_label = ctk.CTkLabel(status_box, text="● gestoppt",
+                                         font=ctk.CTkFont(size=15, weight="bold"),
+                                         text_color="#ff5f57")
         self.status_label.pack(anchor="w")
         self.next_label = ctk.CTkLabel(status_box, text="", font=ctk.CTkFont(size=11),
                                        text_color="#999999")
         self.next_label.pack(anchor="w")
-        for text, cmd in [("📋 Diagnose kopieren", self.copy_diagnosis),
-                          ("📣 ntfy-Test", lambda: self._test_channel(self.ntfy, "ntfy")),
-                          ("🪟 Toast-Test", lambda: self._test_channel(self.toast, "Windows-Toast"))]:
-            ctk.CTkButton(header, text=text, height=38, corner_radius=10,
-                          fg_color="#2b2b2b", hover_color="#3a3a3a", font=self.base_font,
-                          command=cmd).pack(side="right", padx=4)
 
         self.content = ctk.CTkFrame(self, corner_radius=12)
         self.content.grid(row=1, column=1, sticky="nsew", padx=16, pady=8)
@@ -255,11 +256,13 @@ class DealbotApp(ctk.CTk if ctk else object):
         self.tab_deals = ctk.CTkFrame(self.content, corner_radius=12, fg_color="transparent")
         self.tab_profiles = ctk.CTkFrame(self.content, corner_radius=12, fg_color="transparent")
         self.tab_stats = ctk.CTkFrame(self.content, corner_radius=12, fg_color="transparent")
-        for frame in (self.tab_deals, self.tab_profiles, self.tab_stats):
+        self.tab_settings = ctk.CTkFrame(self.content, corner_radius=12, fg_color="transparent")
+        for frame in (self.tab_deals, self.tab_profiles, self.tab_stats, self.tab_settings):
             frame.grid(row=0, column=0, sticky="nsew")
         self._build_deals_tab()
         self._build_profiles_tab()
         self._build_stats_tab()
+        self._build_settings_tab()
         self._show_tab("deals")
 
         footer = ctk.CTkFrame(self, height=32, corner_radius=0, fg_color="#171717")
@@ -268,8 +271,30 @@ class DealbotApp(ctk.CTk if ctk else object):
                                         font=ctk.CTkFont(size=11), text_color="#aaaaaa")
         self.ampel_label.pack(side="left", padx=14)
 
+    def _build_settings_tab(self):
+        ctk.CTkLabel(self.tab_settings, text="Einstellungen & Diagnose",
+                     font=ctk.CTkFont(size=16, weight="bold")).pack(anchor="w", padx=14, pady=(14, 10))
+        self.sound_var = ctk.BooleanVar(value=self.cfg.sound_enabled)
+        ctk.CTkCheckBox(self.tab_settings, text="🔊 Akustik-Alert bei Deals (Windows-Systemsound)",
+                        variable=self.sound_var, command=self._save_settings,
+                        font=self.base_font).pack(anchor="w", padx=16, pady=6)
+        ctk.CTkLabel(self.tab_settings, text="Lautstärke über die Windows-Lautstärke.",
+                     font=ctk.CTkFont(size=11), text_color="#888888").pack(anchor="w", padx=16)
+        ctk.CTkFrame(self.tab_settings, height=1, fg_color="#333333").pack(fill="x", padx=14, pady=14)
+        ctk.CTkLabel(self.tab_settings, text="Benachrichtigungen testen",
+                     font=ctk.CTkFont(size=13, weight="bold")).pack(anchor="w", padx=14)
+        btns = ctk.CTkFrame(self.tab_settings, fg_color="transparent")
+        btns.pack(anchor="w", padx=14, pady=8)
+        ctk.CTkButton(btns, text="🪟 Toast-Test", height=36, corner_radius=10,
+                      command=lambda: self._test_channel(self.toast, "Windows-Toast")).pack(side="left", padx=4)
+        ctk.CTkButton(btns, text="📣 ntfy-Test", height=36, corner_radius=10,
+                      command=lambda: self._test_channel(self.ntfy, "ntfy")).pack(side="left", padx=4)
+        ctk.CTkButton(btns, text="📋 Diagnose kopieren (letzte 100 Log-Zeilen)", height=36,
+                      corner_radius=10, command=self.copy_diagnosis).pack(side="left", padx=4)
+
     def _show_tab(self, key):
-        frames = {"deals": self.tab_deals, "profiles": self.tab_profiles, "stats": self.tab_stats}
+        frames = {"deals": self.tab_deals, "profiles": self.tab_profiles,
+                  "stats": self.tab_stats, "settings": self.tab_settings}
         for name, frame in frames.items():
             if name == key:
                 frame.grid()
@@ -322,8 +347,8 @@ class DealbotApp(ctk.CTk if ctk else object):
         table_frame.grid_rowconfigure(0, weight=1)
         columns = ("zeit", "titel", "profil", "preis", "score", "fb")
         self.deal_tree = ttk.Treeview(table_frame, columns=columns, show="headings")
-        for col, text, width in [("zeit", "Zeit", 130), ("titel", "Titel", 480), ("profil", "Profil", 110),
-                                 ("preis", "Preis", 100), ("score", "Deal-Score", 100), ("fb", "Feedback", 90)]:
+        for col, text, width in [("zeit", "Zeit", 120), ("titel", "Titel", 430), ("profil", "Profil", 100),
+                                 ("preis", "Preis", 90), ("score", "Deal-Score", 90), ("fb", "Feedback", 80)]:
             self.deal_tree.heading(col, text=text, command=lambda c=col: self._sort_deals(c))
             self.deal_tree.column(col, width=width, anchor="w")
         scrollbar = ttk.Scrollbar(table_frame, orient="vertical", command=self.deal_tree.yview)
@@ -540,8 +565,7 @@ class DealbotApp(ctk.CTk if ctk else object):
             from PIL import Image
             image = Image.open(str(ICON_PATH)) if ICON_PATH.is_file() else Image.new("RGB", (32, 32), (31, 111, 235))
             menu = pystray.Menu(
-                pystray.MenuItem("Öffnen", lambda: self.after(0, self._show_from_tray)),
-                pystray.MenuItem("Monitoring Start/Stopp", lambda: self.after(0, self.toggle_monitoring)),
+                pystray.MenuItem("Öffnen", lambda: self.after(0, self._show_from_tray), default=True),
                 pystray.MenuItem("Beenden", lambda: self.after(0, self._quit_from_tray)),
             )
             self.tray_icon = pystray.Icon("willhaben-dealbot", image, "willhaben-dealbot", menu)
@@ -595,7 +619,10 @@ class DealbotApp(ctk.CTk if ctk else object):
                 elif kind == "log":
                     self._log(payload)
                 elif kind == "status":
-                    self.status_label.configure(text=f"Status: {payload}")
+                    running = payload == "läuft"
+                    self.status_label.configure(
+                        text="● läuft" if running else "● gestoppt",
+                        text_color="#30d158" if running else "#ff5f57")
                 elif kind == "next":
                     self.countdown = int(payload)
                 elif kind == "ampel":
