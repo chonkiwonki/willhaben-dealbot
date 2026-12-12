@@ -30,6 +30,18 @@ LOG_MAX_LINES = 200
 DEFAULT_CONFIG = PROGRAM_DIR / "config.ini"
 
 
+def deal_row_visible(row: dict, min_score: float | None, profile_filter: str, search: str) -> bool:
+    """Sichtbarkeit einer Deal-Zeile. min_score=None (leeres Feld) = ALLE Scores zeigen,
+    auch negative (ueber Median) - sonst waeren gefundene Items unsichtbar."""
+    if profile_filter != "Alle" and row["profil"] != profile_filter:
+        return False
+    if min_score is not None and row["score_val"] is not None and row["score_val"] < min_score:
+        return False
+    if search and search not in row["titel"].lower():
+        return False
+    return True
+
+
 class QueueNotifier:
     def __init__(self, out_queue: queue.Queue, notifier: "MultiNotifier | None"):
         self.out_queue = out_queue
@@ -356,8 +368,8 @@ class DealbotApp(ctk.CTk if ctk else object):
         columns = ("zeit", "titel", "profil", "preis", "score", "gewinn", "risiko", "fb")
         self.deal_tree = ttk.Treeview(table_frame, columns=columns, show="headings")
         for col, text, width in [("zeit", "Zeit", 100), ("titel", "Titel", 280), ("profil", "Profil", 85),
-                                 ("preis", "Preis", 75), ("score", "Score", 60), ("gewinn", "EUR-Gewinn (erw.)", 90),
-                                 ("risiko", "Risiko", 60), ("fb", "Feedback", 60)]:
+                                 ("preis", "Preis", 75), ("score", "Score", 60), ("gewinn", "EUR-Gewinn (erw.)", 115),
+                                 ("risiko", "Risiko", 60), ("fb", "Feedback", 95)]:
             self.deal_tree.heading(col, text=text, command=lambda c=col: self._sort_deals(c))
             self.deal_tree.column(col, width=width, anchor="w",
                                   stretch=(col == "titel"))  # Titel dehnt sich proportional
@@ -424,16 +436,15 @@ class DealbotApp(ctk.CTk if ctk else object):
             text=("⚠ " + " | ".join(parts)) if parts else "")
         self.deal_tree.delete(*self.deal_tree.get_children())
         self.deal_urls = {}
+        raw_score = self.filter_score_entry.get().strip()
         try:
-            min_score = float(self.filter_score_entry.get().strip() or 0)
+            min_score = float(raw_score) if raw_score else None  # leer = kein Score-Filter
         except ValueError:
-            min_score = 0.0
+            min_score = None
         profile_filter = self.filter_profile_var.get()
         search = self.filter_search_entry.get().strip().lower()
         rows = [r for r in self._deal_rows
-                if (profile_filter == "Alle" or r["profil"] == profile_filter)
-                and (r["score_val"] is None or r["score_val"] >= min_score)
-                and (not search or search in r["titel"].lower())]
+                if deal_row_visible(r, min_score, profile_filter, search)]
         key_fn = {
             "zeit": lambda r: r["zeit"], "titel": lambda r: r["titel"],
             "profil": lambda r: r["profil"], "preis": lambda r: r["preis_val"],
@@ -854,22 +865,29 @@ class DealbotApp(ctk.CTk if ctk else object):
         self.log_box.configure(state="disabled")
 
     def _poll_queue(self):
-        while True:
-            try:
-                kind, payload = self.out_queue.get_nowait()
-            except queue.Empty:
-                break
-            try:
-                self._handle_queue_message(kind, payload)
-            except Exception as exc:
+        try:
+            while True:
                 try:
-                    self._log(f"GUI-Queue-Fehler ({kind}): {exc}")
-                except Exception:
-                    pass
-        if self._render_pending:
-            self._render_pending = False
-            self._render_deals()
-        self.after(200, self._poll_queue)
+                    kind, payload = self.out_queue.get_nowait()
+                except queue.Empty:
+                    break
+                try:
+                    self._handle_queue_message(kind, payload)
+                except Exception as exc:
+                    try:
+                        self._log(f"GUI-Queue-Fehler ({kind}): {exc}")
+                    except Exception:
+                        pass
+            if self._render_pending:
+                self._render_pending = False
+                self._render_deals()
+        except Exception as exc:
+            try:
+                self._log(f"GUI-Render-Fehler: {exc}")
+            except Exception:
+                pass
+        finally:
+            self.after(200, self._poll_queue)  # Schleife stoppt nie wegen Einzelfehlern
 
     def _handle_queue_message(self, kind, payload):
         if kind == "hit":
