@@ -9,7 +9,7 @@
 ;   sound_volume          Lautstärke des Akustik-Alerts in % (0-100, Standard 80)
 ;   min_interval_seconds  Mindestabstand zwischen zwei Suchen desselben Profils
 ;                         in Sekunden (Standard 60)
-;   db_path               Pfad zur SQLite-Datenbank (relativ zum Programmordner)
+;   db_path               Pfad zur SQLite-Datenbank (relativ zum Programmordner; Ordner wird automatisch angelegt)
 ;   default_exclude_keywords  kommagetrennte Wörter, die eine Anzeige IMMER ausschließen
 ;                         (Titel oder Beschreibung; Default: defekt, ersatzteil, tausch, bastler)
 ;                         Wirkt zusätzlich zu den pro Profil gepflegten exclude_keywords.
@@ -32,7 +32,7 @@ ntfy_topic =
 sound_enabled = ja
 sound_volume = 80
 min_interval_seconds = 60
-db_path = dealbot.db
+db_path = data/dealbot.db
 default_exclude_keywords = defekt, ersatzteil, tausch, bastler, gesperrt
 
 [search:iphone]

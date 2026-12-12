@@ -42,6 +42,10 @@ def utcnow() -> datetime:
 
 
 def connect(path: str) -> sqlite3.Connection:
+    import os
+    parent = os.path.dirname(os.path.abspath(path))
+    if parent:
+        os.makedirs(parent, exist_ok=True)
     conn = sqlite3.connect(path, timeout=30)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA busy_timeout = 30000")

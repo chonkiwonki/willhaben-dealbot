@@ -17,7 +17,7 @@ from .notify import MultiNotifier, NtfyNotifier, WindowsToastNotifier, format_pr
 log = logging.getLogger("willhaben_dealbot")
 
 DEFAULT_CONFIG = PROGRAM_DIR / "config.ini"
-LOG_FILE = PROGRAM_DIR / "dealbot.log"
+LOG_FILE = PROGRAM_DIR / "data" / "dealbot.log"
 LOG_MAX_BYTES = 5 * 1024 * 1024
 LOG_BACKUPS = 3
 
@@ -25,6 +25,7 @@ LOG_BACKUPS = 3
 def setup_logging(verbose: bool = False, log_file: Path = LOG_FILE) -> None:
     handlers: list = [logging.StreamHandler(sys.stderr)]
     try:
+        log_file.parent.mkdir(parents=True, exist_ok=True)
         handlers.append(logging.handlers.RotatingFileHandler(
             log_file, maxBytes=LOG_MAX_BYTES, backupCount=LOG_BACKUPS, encoding="utf-8"))
     except OSError:

@@ -65,7 +65,7 @@ ntfy_topic = willhaben-dana-x7k2p           ; dein ntfy.sh-Topic (leer = Kanal a
 sound_enabled = ja                          ; Akustik-Alert bei Deals
 sound_volume = 80                          ; Lautstärke 0-100
 min_interval_seconds = 60                   ; Mindestabstand zwischen zwei Suchen pro Profil
-db_path = dealbot.db
+db_path = data/dealbot.db
 
 [search:iphone]
 keywords = iphone 14
@@ -94,7 +94,7 @@ Die fertige exe wird automatisch gebaut und als Release veröffentlicht, sobald 
 2. Beim neuesten Release die Datei **`WillhabenDealbot.exe`** herunterladen.
 3. Die exe in einen **eigenen Ordner** legen (z. B. `C:\willhaben-dealbot`) und die Datei `config.ini.example` aus dem Repo daneben kopieren und in **`config.ini`** umbenennen.
 4. `config.ini` mit einem Texteditor öffnen (Rechtsklick → „Öffnen mit“ → Editor), ntfy-Topic eintragen und die Suchprofile anpassen.
-5. **`WillhabenDealbot.exe` doppelklicken** – die Datenbank `dealbot.db` wird automatisch daneben angelegt.
+5. **`WillhabenDealbot.exe` doppelklicken** – die Datenbank wird automatisch im Ordner `data/` daneben angelegt.
 
 Zum Selbstbauen: `pip install -r requirements.txt pyinstaller` und `pyinstaller --onefile --windowed --name WillhabenDealbot --icon icon.ico --collect-all tzdata --add-data "config.example.ini;." --add-data "icon.ico;." dealbot_gui.py` (Ergebnis in `dist/`; `--collect-all tzdata` für die Zeitzone Europe/Vienna, `--add-data` damit Beispiel-config und Icon in der exe liegen. Die exe erwartet `config.ini` **neben der exe**, nicht im Temp-Ordner). Die reine Konsolen-Version bleibt verfügbar: `python dealbot.py run`.
 
@@ -130,7 +130,7 @@ Optionen: `--config PFAD` (andere config.ini), `--db PFAD` (andere Datenbank), `
 
 ## Datenbank
 
-SQLite-Datei `dealbot.db` im Programmordner:
+SQLite-Datei `data/dealbot.db` neben der exe (Ordner `data/` enthält auch `dealbot.db-wal`/`-shm` und das rotierende Log `dealbot.log`):
 
 - `ads`: Anzeigen-ID, Profil, Titel, aktueller Preis, Erstellt-Datum, zuletzt gesehener Preis, Zeitpunkt des letzten Alarms, Zeitpunkte
 - `price_stats`: gleitender Median-Preis und Anzahl der berücksichtigten Anzeigen pro Suchprofil
@@ -153,7 +153,7 @@ Alle 70 Tests laufen mit gemockten API-Antworten – es wird kein echtes Netzwer
 - **SQLite:** WAL-Modus + `busy_timeout=30s` — GUI- und Worker-Thread können parallel schreiben, keine „database is locked“-Fehler.
 - **Retry:** Exponential-Backoff (5 s → 10 s), maximal 3 Versuche; danach Profil-Pause (30 Min) + Warnung.
 - **Zeitzone:** Anzeige „Minuten seit Einstellung“ und Log-Zeitstempel in Europe/Vienna.
-- **Log-Datei:** `dealbot.log` neben der exe, rotierend (max. 5 MB, 3 Backups) — für die Diagnose immer greifbar.
+- **Log-Datei:** `data/dealbot.log` neben der exe, rotierend (max. 5 MB, 3 Backups) — für die Diagnose immer greifbar.
 - **Sauberes Beenden:** Stop/Strg+C beendet den Worker-Thread sauber (Daemon-Thread + stop_event, auch mitten in einer HTTP-Anfrage durch Timeout)."
 
 ## Hinweise

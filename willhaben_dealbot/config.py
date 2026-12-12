@@ -48,7 +48,7 @@ class Config:
     sound_enabled: bool = True
     sound_volume: int = 80
     min_interval_seconds: int = 60
-    db_path: str = "dealbot.db"
+    db_path: str = "data/dealbot.db"
     default_exclude_keywords: list[str] = field(default_factory=lambda: list(BUILTIN_EXCLUDE_KEYWORDS))
     profiles: list[SearchProfile] = field(default_factory=list)
 
@@ -102,7 +102,7 @@ def load_config(path: str | Path) -> Config:
     except ValueError:
         cfg.sound_volume = 80
     cfg.min_interval_seconds = int(defaults.get("min_interval_seconds", "60").strip() or 60)
-    cfg.db_path = defaults.get("db_path", "dealbot.db").strip() or "dealbot.db"
+    cfg.db_path = defaults.get("db_path", "data/dealbot.db").strip() or "data/dealbot.db"
     raw_excludes = defaults.get("default_exclude_keywords", "").strip()
     if raw_excludes:
         cfg.default_exclude_keywords = _parse_keyword_list(raw_excludes)
