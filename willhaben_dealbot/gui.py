@@ -612,27 +612,36 @@ class DealbotApp(ctk.CTk if ctk else object):
         self.log_box.configure(state="disabled")
 
     def _poll_queue(self):
-        try:
-            while True:
+        while True:
+            try:
                 kind, payload = self.out_queue.get_nowait()
-                if kind == "hit":
-                    self._add_deal_row(payload)
-                elif kind == "alert":
-                    self._alert_feedback()
-                elif kind == "log":
-                    self._log(payload)
-                elif kind == "status":
-                    running = payload == "läuft"
-                    self.status_label.configure(
-                        text="● läuft" if running else "● gestoppt",
-                        text_color="#30d158" if running else "#ff5f57")
-                elif kind == "next":
-                    self.countdown = int(payload)
-                elif kind == "ampel":
-                    self.ampel_label.configure(text=payload)
-        except queue.Empty:
-            pass
+            except queue.Empty:
+                break
+            try:
+                self._handle_queue_message(kind, payload)
+            except Exception as exc:
+                try:
+                    self._log(f"GUI-Queue-Fehler ({kind}): {exc}")
+                except Exception:
+                    pass
         self.after(200, self._poll_queue)
+
+    def _handle_queue_message(self, kind, payload):
+        if kind == "hit":
+            self._add_deal_row(payload)
+        elif kind == "alert":
+            self._alert_feedback()
+        elif kind == "log":
+            self._log(payload)
+        elif kind == "status":
+            running = payload == "läuft"
+            self.status_label.configure(
+                text="● läuft" if running else "● gestoppt",
+                text_color="#30d158" if running else "#ff5f57")
+        elif kind == "next":
+            self.countdown = int(payload)
+        elif kind == "ampel":
+            self.ampel_label.configure(text=payload)
 
     def _tick_countdown(self):
         if self.thread and self.thread.is_alive() and self.countdown > 0:
