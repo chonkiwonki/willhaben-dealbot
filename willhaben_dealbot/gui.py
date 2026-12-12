@@ -785,6 +785,7 @@ class DealbotApp(ctk.CTk if ctk else object):
             text=f"Deals heute: {deals_today}   |   aktive Profile: {active}")
         self._update_calibration()
         self._draw_chart()
+        self.after(15000, self._refresh_stats)
 
     def _update_calibration(self):
         """Trefferquote (echte Deals / Feedback) der letzten 30 Tage je Profil + Hinweis."""

@@ -109,8 +109,11 @@ def compute_deal_score(price: float | None, median: float | None) -> float | Non
     return (median - price) / median * 100.0
 
 
+MEDIAN_WINDOW = 300  # Median ueber die neuesten N Anzeigen (marktnaeher, schneller bei grosser DB)
+
+
 def refresh_price_stats(conn, profile_name: str, now: datetime) -> tuple[float | None, int]:
-    prices = db_module.profile_prices(conn, profile_name)
+    prices = db_module.profile_prices(conn, profile_name, limit=MEDIAN_WINDOW)
     median = statistics.median(prices) if prices else None
     db_module.insert_price_stat(conn, profile_name, median, len(prices), now)
     return median, len(prices)

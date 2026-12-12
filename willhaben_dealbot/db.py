@@ -227,10 +227,17 @@ def count_distinct_profiles(conn: sqlite3.Connection) -> int:
     return row["n"]
 
 
-def profile_prices(conn: sqlite3.Connection, profile: str) -> list[float]:
-    rows = conn.execute(
-        "SELECT price FROM ads WHERE profile = ? AND price IS NOT NULL", (profile,)
-    ).fetchall()
+def profile_prices(conn: sqlite3.Connection, profile: str, limit: int | None = None) -> list[float]:
+    """Preise eines Profils; mit limit nur die zuletzt gesehenen N (schneller, marktnaeher)."""
+    if limit:
+        rows = conn.execute(
+            "SELECT price FROM ads WHERE profile = ? AND price IS NOT NULL AND price > 0"
+            " ORDER BY last_seen DESC LIMIT ?", (profile, limit)
+        ).fetchall()
+    else:
+        rows = conn.execute(
+            "SELECT price FROM ads WHERE profile = ? AND price IS NOT NULL AND price > 0", (profile,)
+        ).fetchall()
     return [row["price"] for row in rows]
 
 

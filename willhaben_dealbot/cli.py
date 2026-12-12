@@ -73,6 +73,9 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def _make_notifier(cfg) -> MultiNotifier | None:
+    if not cfg.notify_enabled:
+        log.info("Benachrichtigungen deaktiviert (notify_enabled = nein) - Treffer werden nur protokolliert.")
+        return None
     notifiers = []
     if cfg.ntfy_topic:
         notifiers.append(NtfyNotifier(cfg.ntfy_topic))
@@ -92,23 +95,23 @@ def cmd_run(cfg, args) -> int:
     try:
         while True:
             between = None if getattr(args, "once", False) else (lambda: time.sleep(random.uniform(0, 60)))
-        warnings: list[str] = []
-        results = run_once(cfg, conn, search_ads, notifier=notifier, between_profiles=between,
-                           warnings=warnings,
-                           progress_cb=lambda p, d, t: log.info("Profil %s: Warm-up läuft... %d/%d", p, d, t),
-                           paged_search_fn=lambda p, cb, m: search_ads_paged(p, max_ads=m, progress=cb))
-        for warning in warnings:
-            log.warning("⚠️ %s", warning)
-        for profile_name, hits in results.items():
-            for hit in hits:
-                score = f" | Deal-Score {hit.deal_score:.0f}%" if hit.deal_score is not None else ""
-                if hit.kind == "price_drop":
-                    log.info("[%s] Preissenkung: %s -> %s (vorher %s)%s",
-                             profile_name, hit.ad.title, format_price(hit.ad.price), format_price(hit.old_price), score)
-                else:
-                    log.info("[%s] Neue Anzeige: %s (%s)%s", profile_name, hit.ad.title, format_price(hit.ad.price), score)
-            if not hits:
-                log.info("[%s] keine neuen Treffer", profile_name)
+            warnings: list[str] = []
+            results = run_once(cfg, conn, search_ads, notifier=notifier, between_profiles=between,
+                               warnings=warnings,
+                               progress_cb=lambda p, d, t: log.info("Profil %s: Warm-up läuft... %d/%d", p, d, t),
+                               paged_search_fn=lambda p, cb, m: search_ads_paged(p, max_ads=m, progress=cb))
+            for warning in warnings:
+                log.warning("⚠️ %s", warning)
+            for profile_name, hits in results.items():
+                for hit in hits:
+                    score = f" | Deal-Score {hit.deal_score:.0f}%" if hit.deal_score is not None else ""
+                    if hit.kind == "price_drop":
+                        log.info("[%s] Preissenkung: %s -> %s (vorher %s)%s",
+                                 profile_name, hit.ad.title, format_price(hit.ad.price), format_price(hit.old_price), score)
+                    else:
+                        log.info("[%s] Neue Anzeige: %s (%s)%s", profile_name, hit.ad.title, format_price(hit.ad.price), score)
+                if not hits:
+                    log.info("[%s] keine neuen Treffer", profile_name)
             if getattr(args, "once", False):
                 return 0
             jitter = random.uniform(0, 60)
