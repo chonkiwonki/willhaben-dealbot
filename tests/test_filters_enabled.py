@@ -256,8 +256,8 @@ def test_notify_enabled_defaults_to_off(tmp_path):
     assert load_config(path).notify_enabled is False  # fehlendes Feld = aus
 
 
-def test_global_filter_drop_is_logged(tmp_path):
-    conn = _conn(tmp_path)
+def test_global_filter_drop_is_logged(conn, seed_stats, now):
+    seed_stats("p1", 25, 500.0)  # price_stat vorhanden -> kein Warm-up-Pfad
     cfg = _cfg(filter_bundesland="Wien")
     ads = [_ad("1", bundesland="Wien"), _ad("2", bundesland="Tirol"), _ad("3", bundesland="Tirol")]
     warnings = []
