@@ -3,7 +3,7 @@ from datetime import timedelta
 from willhaben_dealbot import db as db_module
 from willhaben_dealbot import monitor
 from willhaben_dealbot.config import load_example_profiles
-from willhaben_dealbot.gui import build_setup_config, default_setup_selection
+from willhaben_dealbot.config import seed_config_from_example
 
 
 def test_warmup_creates_price_stat_and_reports_progress(conn, cfg, make_ad, now):
@@ -88,12 +88,10 @@ def test_paged_search_fn_called_with_three_args(conn, cfg, make_ad, now):
     assert db_module.get_price_stat(conn, "iphone")["median"] == 150.0
 
 
-def test_setup_dialog_defaults_and_build():
+def test_erststart_seeding_ohne_dialog(tmp_path):
     examples = load_example_profiles()
-    selected = default_setup_selection(examples)
-    assert set(selected) == {"thermomix", "skitouren", "dewalt_set", "iphone13"}
-    cfg = build_setup_config("willhaben-test-x1", selected, examples)
-    assert cfg.ntfy_topic == "willhaben-test-x1"
-    assert [p.name for p in cfg.profiles] == selected
-    empty = build_setup_config("t", [], examples)
-    assert len(empty.profiles) == 1 and empty.profiles[0].keywords
+    assert len(examples) == 8
+    target = tmp_path / "config.ini"
+    cfg = seed_config_from_example(target)
+    assert len(cfg.profiles) == 8
+    assert all(not p.enabled for p in cfg.profiles)  # Seeding: alles deaktiviert

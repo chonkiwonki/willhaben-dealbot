@@ -112,8 +112,11 @@ def compute_deal_score(price: float | None, median: float | None) -> float | Non
 MEDIAN_WINDOW = 300  # Median ueber die neuesten N Anzeigen (marktnaeher, schneller bei grosser DB)
 
 
-def refresh_price_stats(conn, profile_name: str, now: datetime) -> tuple[float | None, int]:
-    prices = db_module.profile_prices(conn, profile_name, limit=MEDIAN_WINDOW)
+def refresh_price_stats(conn, profile_name: str, now: datetime,
+                        bundesland: str = "", paylivery_mode: str = "egal") -> tuple[float | None, int]:
+    pay = True if paylivery_mode == "mit" else (False if paylivery_mode == "ohne" else None)
+    prices = db_module.profile_prices(conn, profile_name, limit=MEDIAN_WINDOW,
+                                      bundesland=bundesland, paylivery=pay)
     median = statistics.median(prices) if prices else None
     db_module.insert_price_stat(conn, profile_name, median, len(prices), now)
     return median, len(prices)
@@ -258,6 +261,30 @@ def maybe_cleanup(conn, now: datetime, interval_seconds: int = 7 * 24 * 3600) ->
     db_module.set_state(conn, "last_cleanup", now.isoformat())
 
 
+def apply_filters(ads: list[Ad], profile, cfg) -> list[Ad]:
+    """Globale Filter (Bundesland/PayLivery) + Profil-Bundesland auf Scan-Ebene.
+    Greift direkt nach dem Parsing, VOR Median-Berechnung und Alert-Entscheidung."""
+    bl = (getattr(cfg, "filter_bundesland", "") or "").strip().lower()
+    if bl == "alle":
+        bl = ""
+    pbl = (profile.bundesland or "").strip().lower()
+    mode = (getattr(cfg, "filter_paylivery", "egal") or "egal").strip().lower()
+    out = []
+    for ad in ads:
+        ad_bl = (getattr(ad, "bundesland", "") or "").strip().lower()
+        if bl and ad_bl != bl:
+            continue
+        if pbl and ad_bl != pbl:  # Schnittmenge: globaler UND Profil-Filter
+            continue
+        paylivery = bool(getattr(ad, "paylivery", False))
+        if mode == "mit" and not paylivery:
+            continue
+        if mode == "ohne" and paylivery:
+            continue
+        out.append(ad)
+    return out
+
+
 def run_once(cfg, conn, search_fn, notifier=None, now: datetime | None = None,
              between_profiles=None, warnings: list | None = None,
              progress_cb=None, paged_search_fn=None) -> dict[str, list[Hit]]:
@@ -266,6 +293,9 @@ def run_once(cfg, conn, search_fn, notifier=None, now: datetime | None = None,
     warmups = 0
     first = True
     for profile in list(cfg.profiles):  # Snapshot: Profil-Löschung zur Laufzeit ist sicher
+        if not getattr(profile, "enabled", True):
+            results[profile.name] = []
+            continue
         if between_profiles is not None and not first:
             between_profiles()
         first = False
@@ -276,7 +306,8 @@ def run_once(cfg, conn, search_fn, notifier=None, now: datetime | None = None,
         try:
             ads = None
             if needs_warmup(conn, profile.name):
-                paged = paged_search_fn or (lambda p, cb, m: [a for pg in [search_fn(p)] for a in pg])
+                raw_paged = paged_search_fn or (lambda p, cb, m: [a for pg in [search_fn(p)] for a in pg])
+                paged = lambda p, cb, m: apply_filters(raw_paged(p, cb, m), p, cfg)
                 if progress_cb is not None:
                     progress_cb(profile.name, 0, WARMUP_MAX_ADS)
                 _median, ads = warmup_profile(conn, profile, now, paged, progress_cb)
@@ -284,7 +315,7 @@ def run_once(cfg, conn, search_fn, notifier=None, now: datetime | None = None,
                 if warnings is not None:
                     warnings.append(f"Profil {profile.name}: Warm-up abgeschlossen ({len(ads)} Anzeigen)")
             if ads is None:
-                ads = search_fn(profile)
+                ads = apply_filters(search_fn(profile), profile, cfg)
         except Exception as exc:
             msg = f"Profil {profile.name}: Abfrage fehlgeschlagen ({exc}) - pausiert fuer 30 Min"
             if warnings is not None:
@@ -297,7 +328,10 @@ def run_once(cfg, conn, search_fn, notifier=None, now: datetime | None = None,
             warnings.append(warning)
         hits = scan_profile(conn, profile, ads, now, extra_exclude=cfg.default_exclude_keywords,
                             filter_log=warnings)
-        median, _sample_size = refresh_price_stats(conn, profile.name, now)
+        median, _sample_size = refresh_price_stats(
+            conn, profile.name, now,
+            bundesland=getattr(cfg, "filter_bundesland", ""),
+            paylivery_mode=getattr(cfg, "filter_paylivery", "egal"))
         for hit in hits:
             hit.median = median
             hit.deal_score = compute_deal_score(hit.ad.price, median)

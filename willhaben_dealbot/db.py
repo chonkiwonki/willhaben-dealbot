@@ -227,17 +227,24 @@ def count_distinct_profiles(conn: sqlite3.Connection) -> int:
     return row["n"]
 
 
-def profile_prices(conn: sqlite3.Connection, profile: str, limit: int | None = None) -> list[float]:
-    """Preise eines Profils; mit limit nur die zuletzt gesehenen N (schneller, marktnaeher)."""
+def profile_prices(conn: sqlite3.Connection, profile: str, limit: int | None = None,
+                   bundesland: str = "", paylivery: bool | None = None) -> list[float]:
+    """Preise eines Profils; mit limit nur die zuletzt gesehenen N (schneller, marktnaeher).
+    bundesland/paylivery spiegeln die globalen Scan-Filter, damit der Median zur
+    gefilterten Welt passt."""
+    sql = "SELECT price FROM ads WHERE profile = ? AND price IS NOT NULL AND price > 0"
+    args: list = [profile]
+    bl = (bundesland or "").strip().lower()
+    if bl and bl != "alle":
+        sql += " AND LOWER(COALESCE(bundesland, '')) = ?"
+        args.append(bl)
+    if paylivery is not None:
+        sql += " AND COALESCE(paylivery, 0) = ?"
+        args.append(1 if paylivery else 0)
     if limit:
-        rows = conn.execute(
-            "SELECT price FROM ads WHERE profile = ? AND price IS NOT NULL AND price > 0"
-            " ORDER BY last_seen DESC LIMIT ?", (profile, limit)
-        ).fetchall()
-    else:
-        rows = conn.execute(
-            "SELECT price FROM ads WHERE profile = ? AND price IS NOT NULL AND price > 0", (profile,)
-        ).fetchall()
+        sql += " ORDER BY last_seen DESC LIMIT ?"
+        args.append(limit)
+    rows = conn.execute(sql, args).fetchall()
     return [row["price"] for row in rows]
 
 

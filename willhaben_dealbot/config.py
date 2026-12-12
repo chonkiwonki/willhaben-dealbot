@@ -55,10 +55,16 @@ BUILTIN_EXCLUDE_KEYWORDS = ["defekt", "ersatzteil", "tausch", "bastler", "zu ver
                             "schutzglas", "bumper", "skin", "aufkleber", "etui"]
 
 
+BUNDESLAENDER = ["Alle", "Burgenland", "Kärnten", "Niederösterreich", "Oberösterreich",
+                 "Salzburg", "Steiermark", "Tirol", "Vorarlberg", "Wien"]
+PAYLIVERY_MODES = ["egal", "mit", "ohne"]
+
+
 @dataclass
 class SearchProfile:
     name: str
     keywords: str
+    enabled: bool = True
     category_id: str = ""
     category_path: str = ""  # z. B. "smartphones-handys-2722" - Kategorie als URL-Pfad (serverseitiger Filter)
     price_min: float | None = None
@@ -72,6 +78,8 @@ class SearchProfile:
 class Config:
     ntfy_topic: str = ""
     notify_enabled: bool = True
+    filter_bundesland: str = ""
+    filter_paylivery: str = "egal"
     sound_enabled: bool = True
     sound_volume: int = 80
     min_interval_seconds: int = 60
@@ -94,6 +102,16 @@ EXAMPLE_CONFIG = bundled_file("config.example.ini")
 
 def load_example_profiles(path: str | Path | None = None) -> list[SearchProfile]:
     return load_config(path or bundled_file("config.example.ini")).profiles
+
+
+def seed_config_from_example(target: str | Path) -> Config:
+    """Erststart ohne config.ini: config.ini aus der eingebetteten Beispiel-Datei erzeugen.
+    Alle Fertigprofile landen deaktiviert (enabled=0) - der Nutzer schaltet im Suchprofile-Tab frei."""
+    cfg = Config(profiles=load_example_profiles())
+    for profile in cfg.profiles:
+        profile.enabled = False
+    save_config(cfg, target)
+    return cfg
 
 
 def _parse_optional_float(raw: str) -> float | None:
@@ -121,6 +139,9 @@ def load_config(path: str | Path) -> Config:
     defaults = parser.defaults()
     cfg.ntfy_topic = defaults.get("ntfy_topic", "").strip()
     cfg.notify_enabled = _parse_bool(defaults.get("notify_enabled", ""), True)
+    cfg.filter_bundesland = defaults.get("filter_bundesland", "").strip()
+    pay_mode = defaults.get("filter_paylivery", "egal").strip().lower()
+    cfg.filter_paylivery = pay_mode if pay_mode in PAYLIVERY_MODES else "egal"
     cfg.sound_enabled = _parse_bool(defaults.get("sound_enabled", ""), True)
     try:
         cfg.sound_volume = int((defaults.get("sound_volume", "") or "80").strip() or 80)
@@ -146,6 +167,7 @@ def load_config(path: str | Path) -> Config:
             price_max=_parse_optional_float(opts.get("price_max", "")),
             exclude_keywords=_parse_keyword_list(opts.get("exclude_keywords", "")),
             bundesland=opts.get("bundesland", "").strip(),
+            enabled=_parse_bool(opts.get("enabled", ""), True),  # fehlendes Feld = aktiv (alte configs)
             deal_threshold_percent=float(
                 (opts.get("deal_threshold_percent", "") or "").strip().replace(",", ".")
                 or DEFAULT_DEAL_THRESHOLD_PERCENT
@@ -161,6 +183,8 @@ def save_config(cfg: Config, path: str | Path) -> None:
     parser["DEFAULT"] = {
         "ntfy_topic": cfg.ntfy_topic,
         "notify_enabled": "ja" if cfg.notify_enabled else "nein",
+        "filter_bundesland": cfg.filter_bundesland,
+        "filter_paylivery": cfg.filter_paylivery,
         "sound_enabled": "ja" if cfg.sound_enabled else "nein",
         "sound_volume": str(cfg.sound_volume),
         "min_interval_seconds": str(cfg.min_interval_seconds),
@@ -176,6 +200,7 @@ def save_config(cfg: Config, path: str | Path) -> None:
             "price_max": "" if profile.price_max is None else str(profile.price_max),
             "exclude_keywords": ", ".join(profile.exclude_keywords),
             "bundesland": profile.bundesland,
+            "enabled": "ja" if profile.enabled else "nein",
             "deal_threshold_percent": str(profile.deal_threshold_percent),
         }
     with open(path, "w", encoding="utf-8") as fh:

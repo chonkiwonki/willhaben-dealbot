@@ -9,8 +9,9 @@ from pathlib import Path
 
 from . import db as db_module
 from .api import search_ads, search_ads_paged
-from .config import (PROGRAM_DIR, Config, SearchProfile, bundled_file, load_config,
-                     load_example_profiles, resolve_data_dir, save_config)
+from .config import (BUNDESLAENDER, PAYLIVERY_MODES, PROGRAM_DIR, Config, SearchProfile,
+                     bundled_file, load_config, resolve_data_dir, save_config,
+                     seed_config_from_example)
 from .monitor import calibration_hint, run_once
 from .notify import (ICON_PATH, AcousticAlert, MultiNotifier, NtfyNotifier,
                      WindowsToastNotifier, flash_window)
@@ -87,64 +88,6 @@ class MonitorThread(threading.Thread):
         self.stop_event.set()
 
 
-DEFAULT_SETUP_PROFILES = ("thermomix", "skitouren", "dewalt_set", "iphone13")
-
-
-def default_setup_selection(examples: list[SearchProfile]) -> list[str]:
-    return [p.name for p in examples if p.name in DEFAULT_SETUP_PROFILES]
-
-
-def build_setup_config(topic: str, selected_names: list[str],
-                       examples: list[SearchProfile]) -> Config:
-    profiles = [p for p in examples if p.name in selected_names]
-    if not profiles:
-        profiles = [SearchProfile(name="profil1", keywords="willhaben")]
-    return Config(ntfy_topic=topic, profiles=profiles)
-
-
-class SetupDialog(ctk.CTkToplevel if ctk else object):
-    def __init__(self, master, on_save):
-        super().__init__(master)
-        self.on_save = on_save
-        self.title("Erst-Einrichtung - willhaben-dealbot")
-        self.geometry("560x560")
-        ctk.CTkLabel(self, text="🛒 Willkommen beim willhaben-dealbot!",
-                     font=ctk.CTkFont(size=16, weight="bold")).pack(pady=(16, 4))
-        ctk.CTkLabel(self, text="ntfy.sh Topic (Push aufs Handy):",
-                     font=ctk.CTkFont(size=12)).pack(anchor="w", padx=25)
-        self.topic_entry = ctk.CTkEntry(self, width=500, height=32, corner_radius=6,
-                                       placeholder_text="z. B. willhaben-dana-x7k2p")
-        self.topic_entry.pack(padx=25, pady=(0, 10))
-        ctk.CTkLabel(self, text="Vorgefertigte Suchprofile übernehmen:",
-                     font=ctk.CTkFont(size=12, weight="bold")).pack(anchor="w", padx=25)
-        self.examples = load_example_profiles()
-        defaults = default_setup_selection(self.examples)
-        box = ctk.CTkScrollableFrame(self, width=500, height=260)
-        box.pack(padx=25, pady=5, fill="x")
-        self.checks = {}
-        for p in self.examples:
-            var = ctk.BooleanVar(value=p.name in defaults)
-            cb = ctk.CTkCheckBox(box, text=f"{p.name}  ({p.keywords}, {p.price_min}-{p.price_max} €)",
-                                variable=var)
-            cb.pack(anchor="w", pady=2)
-            self.checks[p.name] = var
-        ctk.CTkButton(self, text="Speichern und starten", height=36, corner_radius=8,
-                      command=self._save).pack(pady=12)
-
-    def _save(self):
-        try:
-            selected = [name for name, var in self.checks.items() if var.get()]
-            cfg = build_setup_config(self.topic_entry.get().strip(), selected, self.examples)
-            save_config(cfg, DEFAULT_CONFIG)
-            self.on_save(cfg)
-        except Exception as exc:
-            import traceback
-            traceback.print_exc()
-            ctk.CTkLabel(self, text=f"Fehler: {exc}", text_color="#ff6b6b").pack(pady=5)
-        finally:
-            self.destroy()
-
-
 class DealbotApp(ctk.CTk if ctk else object):
     def __init__(self, config_path: str | Path = DEFAULT_CONFIG):
         super().__init__()
@@ -170,14 +113,8 @@ class DealbotApp(ctk.CTk if ctk else object):
         self.base_font = ctk.CTkFont(size=13)
 
         if not self.config_path.is_file():
-            self.withdraw()
-            SetupDialog(self, self._after_setup)
-        else:
-            self._load_and_build()
-
-    def _after_setup(self, cfg: Config):
-        self.deiconify()
-        self._load_and_build(cfg)
+            seed_config_from_example(self.config_path)  # Erststart: 8 Fertigprofile, alle deaktiviert
+        self._load_and_build()
 
     def _load_and_build(self, cfg: Config | None = None):
         self.cfg = cfg or load_config(self.config_path)
@@ -288,6 +225,28 @@ class DealbotApp(ctk.CTk if ctk else object):
         ctk.CTkLabel(self.tab_settings, text="Lautstärke über die Windows-Lautstärke.",
                      font=ctk.CTkFont(size=11), text_color="#888888").pack(anchor="w", padx=16)
         ctk.CTkFrame(self.tab_settings, height=1, fg_color="#333333").pack(fill="x", padx=14, pady=14)
+        ctk.CTkLabel(self.tab_settings, text="ntfy.sh Topic (Push aufs Handy, leer = aus):",
+                     font=self.base_font).pack(anchor="w", padx=16)
+        self.ntfy_entry = ctk.CTkEntry(self.tab_settings, width=320, height=30, corner_radius=6,
+                                       placeholder_text="z. B. willhaben-dana-x7k2p")
+        self.ntfy_entry.insert(0, self.cfg.ntfy_topic)
+        self.ntfy_entry.pack(anchor="w", padx=16, pady=(2, 4))
+        ctk.CTkButton(self.tab_settings, text="Topic speichern", height=30, corner_radius=8,
+                      command=self._save_settings).pack(anchor="w", padx=16, pady=(0, 10))
+        ctk.CTkFrame(self.tab_settings, height=1, fg_color="#333333").pack(fill="x", padx=14, pady=14)
+        ctk.CTkLabel(self.tab_settings, text="Globale Filter (gelten fuer alle Profile, ab naechstem Scan):",
+                     font=ctk.CTkFont(size=13, weight="bold")).pack(anchor="w", padx=14)
+        filter_row = ctk.CTkFrame(self.tab_settings, fg_color="transparent")
+        filter_row.pack(anchor="w", padx=16, pady=8)
+        ctk.CTkLabel(filter_row, text="Bundesland:", font=self.base_font).pack(side="left", padx=(0, 6))
+        self.filter_bl_var = ctk.StringVar(value=self.cfg.filter_bundesland or "Alle")
+        ctk.CTkOptionMenu(filter_row, values=BUNDESLAENDER, variable=self.filter_bl_var,
+                          command=lambda _: self._save_settings()).pack(side="left", padx=4)
+        ctk.CTkLabel(filter_row, text="PayLivery:", font=self.base_font).pack(side="left", padx=(16, 6))
+        self.filter_pay_var = ctk.StringVar(value=self.cfg.filter_paylivery or "egal")
+        ctk.CTkOptionMenu(filter_row, values=PAYLIVERY_MODES, variable=self.filter_pay_var,
+                          command=lambda _: self._save_settings()).pack(side="left", padx=4)
+        ctk.CTkFrame(self.tab_settings, height=1, fg_color="#333333").pack(fill="x", padx=14, pady=14)
         ctk.CTkLabel(self.tab_settings, text="Benachrichtigungen testen",
                      font=ctk.CTkFont(size=13, weight="bold")).pack(anchor="w", padx=14)
         btns = ctk.CTkFrame(self.tab_settings, fg_color="transparent")
@@ -348,6 +307,11 @@ class DealbotApp(ctk.CTk if ctk else object):
         self.filter_search_entry.bind("<Return>", lambda _: self._render_deals())
         ctk.CTkButton(filter_bar, text="📄 CSV exportieren", height=28, corner_radius=8,
                       command=self.export_csv).pack(side="right", padx=4)
+        self.active_filter_label = ctk.CTkLabel(filter_bar, text="", font=self.base_font,
+                                                text_color="#ffcc66")
+        self.active_filter_label.pack(side="right", padx=10)
+        ctk.CTkButton(filter_bar, text="Filter ändern", height=28, corner_radius=8,
+                      command=lambda: self._show_tab("settings")).pack(side="right", padx=4)
 
         table_frame = ctk.CTkFrame(self.tab_deals, corner_radius=10)
         table_frame.grid(row=1, column=0, sticky="nsew", padx=8, pady=4)
@@ -383,6 +347,15 @@ class DealbotApp(ctk.CTk if ctk else object):
         self._render_deals()
 
     def _render_deals(self):
+        bl = self.cfg.filter_bundesland or "Alle"
+        pay = self.cfg.filter_paylivery or "egal"
+        parts = []
+        if bl and bl != "Alle":
+            parts.append(f"Bundesland: {bl}")
+        if pay and pay != "egal":
+            parts.append(f"PayLivery: {'nur mit' if pay == 'mit' else 'nur ohne'}")
+        self.active_filter_label.configure(
+            text=("Filter aktiv: " + " | ".join(parts)) if parts else "")
         self.deal_tree.delete(*self.deal_tree.get_children())
         self.deal_urls = {}
         try:
@@ -464,11 +437,15 @@ class DealbotApp(ctk.CTk if ctk else object):
         left = ctk.CTkFrame(self.tab_profiles)
         left.pack(side="left", fill="y", padx=5, pady=5)
         ctk.CTkLabel(left, text="Suchprofile", font=ctk.CTkFont(size=14, weight="bold")).pack(pady=6)
-        self.profile_list = ttk.Treeview(left, columns=("name", "keywords"), show="headings", height=18)
+        self.profile_counter = ctk.CTkLabel(left, text="", font=self.base_font)
+        self.profile_counter.pack(pady=(0, 4))
+        self.profile_list = ttk.Treeview(left, columns=("name", "keywords", "enabled"), show="headings", height=18)
         self.profile_list.heading("name", text="Name")
         self.profile_list.heading("keywords", text="Suchbegriff")
-        self.profile_list.column("name", width=120)
-        self.profile_list.column("keywords", width=190)
+        self.profile_list.heading("enabled", text="Aktiv")
+        self.profile_list.column("name", width=110)
+        self.profile_list.column("keywords", width=170)
+        self.profile_list.column("enabled", width=50)
         self.profile_list.pack(fill="both", expand=True, padx=5, pady=5)
         self.profile_list.bind("<<TreeviewSelect>>", self._load_selected_profile)
         btns = ctk.CTkFrame(left, fg_color="transparent")
@@ -490,6 +467,9 @@ class DealbotApp(ctk.CTk if ctk else object):
             entry = ctk.CTkEntry(right, width=440, height=30, corner_radius=6)
             entry.pack(padx=10)
             self.form[key] = entry
+        self.enabled_var = ctk.BooleanVar(value=True)
+        ctk.CTkCheckBox(right, text="Profil aktiv (wird gescannt)", variable=self.enabled_var,
+                        font=self.base_font, command=self._toggle_selected_enabled).pack(anchor="w", padx=10, pady=(10, 0))
         ctk.CTkButton(right, text="💾 In config.ini speichern", height=36, corner_radius=8,
                       font=self.base_font, command=self._save_profiles).pack(pady=14)
         self._reload_profile_list()
@@ -548,6 +528,17 @@ class DealbotApp(ctk.CTk if ctk else object):
     def _save_settings(self, _value=None):
         self.cfg.notify_enabled = bool(self.notify_var.get())
         self.cfg.sound_enabled = bool(self.sound_var.get())
+        self.cfg.filter_bundesland = self.filter_bl_var.get()
+        self.cfg.filter_paylivery = self.filter_pay_var.get()
+        if hasattr(self, "ntfy_entry"):
+            self.cfg.ntfy_topic = self.ntfy_entry.get().strip()
+            if self.cfg.ntfy_topic:
+                try:
+                    self.ntfy = NtfyNotifier(self.cfg.ntfy_topic)
+                except ValueError:
+                    self.ntfy = None
+            else:
+                self.ntfy = None
         self.acoustic.enabled = self.cfg.sound_enabled
         self.toast.sound = self.cfg.sound_enabled
         notifiers = []
@@ -712,7 +703,10 @@ class DealbotApp(ctk.CTk if ctk else object):
     def _reload_profile_list(self):
         self.profile_list.delete(*self.profile_list.get_children())
         for p in self.cfg.profiles:
-            self.profile_list.insert("", "end", iid=p.name, values=(p.name, p.keywords))
+            self.profile_list.insert("", "end", iid=p.name,
+                                     values=(p.name, p.keywords, "an" if p.enabled else "aus"))
+        active = sum(1 for p in self.cfg.profiles if p.enabled)
+        self.profile_counter.configure(text=f"{active}/{len(self.cfg.profiles)} aktiv")
 
     def _load_selected_profile(self, _event):
         selection = self.profile_list.selection()
@@ -731,6 +725,7 @@ class DealbotApp(ctk.CTk if ctk else object):
         for key, entry in self.form.items():
             entry.delete(0, "end")
             entry.insert(0, values[key])
+        self.enabled_var.set(profile.enabled)
 
     def _new_profile(self):
         base = "profil"
@@ -753,6 +748,21 @@ class DealbotApp(ctk.CTk if ctk else object):
         self.cfg.profiles = [p for p in self.cfg.profiles if p.name != name]
         self._reload_profile_list()
 
+    def _toggle_selected_enabled(self):
+        selection = self.profile_list.selection()
+        if not selection:
+            return
+        profile = next((p for p in self.cfg.profiles if p.name == selection[0]), None)
+        if profile is None:
+            return
+        profile.enabled = bool(self.enabled_var.get())  # sofort wirksam (naechster Scan-Zyklus)
+        try:
+            save_config(self.cfg, self.config_path)
+        except Exception as exc:
+            self._log(f"config.ini konnte nicht gespeichert werden: {exc}")
+        self._reload_profile_list()
+        self._log(f"Profil {profile.name}: {'aktiviert' if profile.enabled else 'deaktiviert'}.")
+
     def _save_profiles(self):
         name = self.form["name"].get().strip()
         if not name or not self.form["keywords"].get().strip():
@@ -771,6 +781,7 @@ class DealbotApp(ctk.CTk if ctk else object):
         existing.exclude_keywords = [w.strip().lower() for w in
                                      self.form["exclude_keywords"].get().split(",") if w.strip()]
         existing.bundesland = self.form["bundesland"].get().strip()
+        existing.enabled = bool(self.enabled_var.get())
         thr = self.form["deal_threshold_percent"].get().strip().replace(",", ".")
         existing.deal_threshold_percent = float(thr) if thr else 35.0
         save_config(self.cfg, self.config_path)
@@ -780,9 +791,9 @@ class DealbotApp(ctk.CTk if ctk else object):
     def _refresh_stats(self):
         today = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
         deals_today = db_module.count_events_since(self.conn, today)
-        active = len(self.cfg.profiles)
+        active = sum(1 for p in self.cfg.profiles if p.enabled)
         self.counter_label.configure(
-            text=f"Deals heute: {deals_today}   |   aktive Profile: {active}")
+            text=f"Deals heute: {deals_today}   |   aktive Profile: {active}/{len(self.cfg.profiles)}")
         self._update_calibration()
         self._draw_chart()
         self.after(15000, self._refresh_stats)

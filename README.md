@@ -4,19 +4,20 @@
 
 ## Schnellstart
 
-1. Letztes Release auf GitHub öffnen, **`WillhabenDealbot.exe` herunterladen**.
-2. exe in einen eigenen Ordner legen, `config.ini.example` daneben als **`config.ini`** umbenennen und im Editor anpassen (ntfy-Topic + Suchprofile).
-3. **exe doppelklicken** — beim ersten Start ohne `config.ini` führt ein Assistent durch die Einrichtung.
-4. In der GUI auf **▶ Start** klicken. Fertig.
+1. Letztes Release auf GitHub öffnen, **`WillhabenDealbot.exe` herunterladen** und in einen eigenen Ordner legen.
+2. **exe doppelklicken** — ohne `config.ini` legt die App automatisch eine an: alle **8 vorgefertigten Profile** (iPhone, PS5, Thermomix, DeWalt/Milwaukee, Skitouren, LEGO Technic) sind sofort im Suchprofile-Tab sichtbar, aber **deaktiviert**. Kein Dialog, keine Interaktion nötig.
+3. Im Tab **Suchprofile** die gewünschten Profile per Toggle **aktivieren** (Zähler „x/8 aktiv"), optional ntfy-Topic in den **Einstellungen** eintragen (sonst nur Windows-Toast).
+4. Optional globale Filter in den **Einstellungen** setzen: **Bundesland** (z. B. Wien) und **PayLivery** (egal/mit/ohne) — gelten ab dem nächsten Scan für alle Profile; die aktive Filterung wird oben im Deals-Tab angezeigt.
+5. In der GUI auf **▶ Start** klicken. Fertig.
 
 Alternative ohne exe: `pip install -r requirements.txt` und `python dealbot_gui.py` (bzw. `python dealbot.py run` für die reine Konsole).
 
 ## Die App
 
-- **Deals:** Live-Tabelle mit Zeit, Titel, Profil, Preis, Deal-Score und Feedback. Doppelklick öffnet die Anzeige, Rechtsklick bewertet sie (✅ echter Deal / ❌ Fehlalarm / 💰 gekauft). Spalten sortierbar, Filter nach Profil/Score/Titel, CSV-Export.
-- **Suchprofile:** direkt in der App pflegen — Änderungen landen zurück in der `config.ini`.
+- **Deals:** Live-Tabelle mit Zeit, Titel, Profil, Preis, Deal-Score, **Bundesland**, **PayLivery** und Feedback. Doppelklick öffnet die Anzeige, Rechtsklick bewertet sie (✅ echter Deal / ❌ Fehlalarm / 💰 gekauft). Spalten sortierbar, Filter nach Profil/Score/Titel, CSV-Export.
+- **Suchprofile:** direkt in der App pflegen (inkl. an/aus-Toggle) — Änderungen landen zurück in der `config.ini`.
 - **Statistik:** Median-Preisverlauf pro Profil, Zähler, Kalibrierungs-Hinweis zur Schwelle.
-- **Einstellungen:** Akustik-Alert (Windows-Systemsound), Toast-/ntfy-Test, Diagnose kopieren.
+- **Einstellungen:** Akustik-Alert (Windows-Systemsound), Benachrichtigungs-Schalter, ntfy-Topic-Feld, globale Filter (Bundesland/PayLivery), Toast-/ntfy-Test, Diagnose kopieren.
 - Schließen bei laufendem Monitoring → Systray (Klick auf das Tray-Icon holt das Fenster zurück); gestoppt → App beendet. Selbsttest (config/API/ntfy) als Ampel in der Statusleiste.
 
 ## Konfiguration (`config.ini`)
@@ -38,7 +39,7 @@ exclude_keywords = defekt, Display kaputt, iCloud
 deal_threshold_percent = 30
 ```
 
-`config.example.ini` enthält 8 kalibrierte Profile (iPhone, PS5, Thermomix, DeWalt/Milwaukee, Skitouren, LEGO Technic), die der Einrichtungs-Assistent per Häkchen anbietet.
+`config.example.ini` enthält 8 kalibrierte Profile (iPhone, PS5, Thermomix, DeWalt/Milwaukee, Skitouren, LEGO Technic). Beim Erststart werden sie automatisch als `config.ini` übernommen — alle mit `enabled = nein`; fehlendes `enabled` in alten configs bedeutet `ja`. Zusätzliche [DEFAULT]-Optionen: `filter_bundesland` (Alle + 9 Bundesländer), `filter_paylivery` (egal/mit/ohne), `notify_enabled` (ja/nein).
 
 ## Dateien
 
