@@ -800,24 +800,13 @@ class DealbotApp(ctk.CTk if ctk else object):
 
 
 def _install_crash_handler():
-    """Jeder unbehandelte Fehler (Haupt- und Worker-Thread) landet samt Stacktrace im Log."""
-    import logging
-    import sys
-    import threading
-    import traceback
-
-    def hook(exc_type, exc, tb):
-        logging.getLogger("willhaben_dealbot").error(
-            "UNBEHANDELTER FEHLER:\n" + "".join(traceback.format_exception(exc_type, exc, tb)))
-        try:
-            import tkinter.messagebox as mb
-            mb.showerror("willhaben-dealbot — Fehler",
-                         f"{exc_type.__name__}: {exc}\n\nDetails siehe data/dealbot.log")
-        except Exception:
-            pass
-
-    sys.excepthook = hook
-    threading.excepthook = lambda args: hook(args.exc_type, args.exc_value, args.exc_traceback)
+    """Delegiert an crashlog (stdlib-only, auch vor den GUI-Imports aktiv)."""
+    from .crashlog import install_crash_handler as _install
+    try:
+        log_path = resolve_data_dir()[0] / "dealbot.log"
+    except Exception:
+        log_path = None
+    _install(log_path)
 
 
 def main():
