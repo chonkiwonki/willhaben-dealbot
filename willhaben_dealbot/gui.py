@@ -224,16 +224,10 @@ class DealbotApp(ctk.CTk if ctk else object):
         settings.pack(fill="x", padx=10, pady=(0, 6))
         ctk.CTkLabel(settings, text="Einstellungen:", font=self.base_font).pack(side="left", padx=8)
         self.sound_var = ctk.BooleanVar(value=self.cfg.sound_enabled)
-        ctk.CTkCheckBox(settings, text="🔊 Akustik-Alert", variable=self.sound_var,
+        ctk.CTkCheckBox(settings, text="🔊 Akustik-Alert (Windows-Systemsound)", variable=self.sound_var,
                         command=self._save_settings, font=self.base_font).pack(side="left", padx=10)
-        ctk.CTkLabel(settings, text="Lautstärke", font=self.base_font).pack(side="left", padx=(15, 0))
-        self.volume_slider = ctk.CTkSlider(settings, from_=0, to=100, width=140,
-                                           command=lambda v: self._save_settings())
-        self.volume_slider.set(self.cfg.sound_volume)
-        self.volume_slider.pack(side="left", padx=5)
-        self.volume_value = ctk.CTkLabel(settings, text=f"{self.cfg.sound_volume} %",
-                                         font=ctk.CTkFont(size=12), width=40)
-        self.volume_value.pack(side="left")
+        ctk.CTkLabel(settings, text="Lautstärke über die Windows-Lautstärke",
+                     font=ctk.CTkFont(size=11), text_color="#888888").pack(side="left", padx=10)
 
         self.tabview = ctk.CTkTabview(self, segmented_button_fg_color="#1f6feb")
         self.tabview.pack(fill="both", expand=True, padx=10, pady=(0, 10))
@@ -347,10 +341,7 @@ class DealbotApp(ctk.CTk if ctk else object):
 
     def _save_settings(self, _value=None):
         self.cfg.sound_enabled = bool(self.sound_var.get())
-        self.cfg.sound_volume = int(self.volume_slider.get())
-        self.volume_value.configure(text=f"{self.cfg.sound_volume} %")
         self.acoustic.enabled = self.cfg.sound_enabled
-        self.acoustic.volume = self.cfg.sound_volume
         self.toast.sound = self.cfg.sound_enabled
         try:
             save_config(self.cfg, self.config_path)
@@ -460,6 +451,10 @@ class DealbotApp(ctk.CTk if ctk else object):
         score = f"{hit.deal_score:.0f} %" if hit.deal_score is not None else "-"
         iid = self.deal_tree.insert("", "end", values=(zeit, hit.ad.title, preis, score))
         self.deal_urls[iid] = hit.ad.url
+        if len(self.deal_tree.get_children()) > 500:
+            oldest = self.deal_tree.get_children()[0]
+            self.deal_urls.pop(oldest, None)
+            self.deal_tree.delete(oldest)
         self._log(f"Deal ({hit.kind}): {hit.ad.title} | {preis} | Score {score}")
         try:
             self.acoustic.play()

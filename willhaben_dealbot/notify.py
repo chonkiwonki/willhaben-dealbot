@@ -205,10 +205,8 @@ class AcousticAlert:
         import sys
         if sys.platform.startswith("win"):
             import winsound
-            with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
-                tmp.write(_beep_wav_bytes(self.volume))
-                path = tmp.name
-            winsound.PlaySound(path, winsound.SND_FILENAME | winsound.SND_ASYNC)
+            winsound.PlaySound("SystemNotification",
+                               winsound.SND_ALIAS | winsound.SND_ASYNC | winsound.SND_NODEFAULT)
         else:
             print("\a", end="", flush=True)
 

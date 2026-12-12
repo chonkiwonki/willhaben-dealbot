@@ -170,6 +170,24 @@ def test_silent_failure_not_triggered_without_median(conn, cfg, now):
     assert not any("liefert seit" in w for w in warnings)
 
 
+def test_alerts_capped_per_run(conn, cfg, make_ad, now):
+    sent = []
+
+    class FakeNotifier:
+        def notify(self, hit):
+            sent.append(hit)
+
+    # 8 guenstige Deals auf einmal -> nur Top 5 nach Score gemeldet
+    ads = [make_ad(str(i), price=100.0 + i) for i in range(8)]
+    db_module.insert_price_stat(conn, "iphone", 1000.0, 8, now)
+    warnings = []
+    monitor.run_once(cfg, conn, lambda p: ads, notifier=FakeNotifier(), now=now, warnings=warnings)
+    assert len(sent) == monitor.MAX_ALERTS_PER_RUN
+    assert any("nicht gemeldet" in w for w in warnings)
+    scores = [h.deal_score for h in sent]
+    assert scores == sorted(scores, reverse=True)
+
+
 def test_between_profiles_jitter_hook(conn, cfg, make_ad, now):
     cfg.profiles.append(type(cfg.profiles[0])(name="rad", keywords="fahrrad"))
     sleeps = []

@@ -11,6 +11,7 @@ ALERT_COOLDOWN_SECONDS = 24 * 3600
 SILENT_FAILURE_SECONDS = 2 * 3600
 PROFILE_PAUSE_SECONDS = 30 * 60
 WARMUP_MAX_ADS = 300
+MAX_ALERTS_PER_RUN = 5
 
 
 @dataclass
@@ -205,14 +206,17 @@ def run_once(cfg, conn, search_fn, notifier=None, now: datetime | None = None,
             hit.median = median
             hit.deal_score = compute_deal_score(hit.ad.price, median)
         results[profile.name] = hits
-        for hit in hits:
-            if not is_alarm_relevant(hit, profile.deal_threshold_percent):
-                continue
-            if not alert_cooled_down(conn, hit.ad.ad_id, now):
-                continue
+        relevant = [h for h in hits
+                    if is_alarm_relevant(h, profile.deal_threshold_percent)
+                    and alert_cooled_down(conn, h.ad.ad_id, now)]
+        relevant.sort(key=lambda h: h.deal_score if h.deal_score is not None else 0, reverse=True)
+        for hit in relevant[:MAX_ALERTS_PER_RUN]:
             if notifier is not None:
                 notifier.notify(hit)
             db_module.set_last_alert(conn, hit.ad.ad_id, now)
+        suppressed = len(relevant) - min(len(relevant), MAX_ALERTS_PER_RUN)
+        if suppressed > 0 and warnings is not None:
+            warnings.append(f"Profil {profile.name}: {suppressed} weitere Deals dieser Runde nicht gemeldet (Limit {MAX_ALERTS_PER_RUN})")
         mark_run(conn, profile.name, now)
     if warmups and notifier is not None:
         with_stats = sum(1 for p in cfg.profiles if db_module.get_price_stat(conn, p.name) is not None)
