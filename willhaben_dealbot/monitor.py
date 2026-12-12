@@ -155,6 +155,13 @@ def scan_profile(conn, profile, ads: list[Ad], now: datetime,
     excludes = list(profile.exclude_keywords) + list(extra_exclude or [])
     hits: list[Hit] = []
     skipped_price = skipped_keyword = skipped_exclude = 0
+    # ein Batch-SELECT statt ein Lookup pro Anzeige (bei 100 Anzeigen/Seite spuerbar)
+    ids = [a.ad_id for a in ads]
+    existing_map = {}
+    if ids:
+        placeholders = ",".join("?" * len(ids))
+        for row in conn.execute(f"SELECT * FROM ads WHERE ad_id IN ({placeholders})", ids).fetchall():
+            existing_map[row["ad_id"]] = row
     for ad in ads:
         if matches_excludes(ad_text(ad), excludes):
             skipped_exclude += 1
@@ -165,7 +172,7 @@ def scan_profile(conn, profile, ads: list[Ad], now: datetime,
         if not in_price_range(ad.price, profile.price_min, profile.price_max):
             skipped_price += 1
             continue  # serverseitiger Preisfilter nicht wirksam -> strikt clientseitig
-        existing = db_module.get_ad(conn, ad.ad_id)
+        existing = existing_map.get(ad.ad_id)
         if existing is None:
             db_module.insert_ad(conn, ad, profile.name, now, commit=False)
             db_module.record_event(conn, ad.ad_id, profile.name, "new", ad.price, None, now, commit=False)

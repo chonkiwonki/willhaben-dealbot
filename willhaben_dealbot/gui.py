@@ -134,6 +134,7 @@ class DealbotApp(ctk.CTk if ctk else object):
         self.notifier = MultiNotifier(notifiers) if (notifiers and self.cfg.notify_enabled) else None
         self.acoustic = AcousticAlert(enabled=self.cfg.sound_enabled, volume=self.cfg.sound_volume)
         self._build_widgets()
+        self._load_recent_deals()
         self._poll_queue()
         self._tick_countdown()
         self._run_selftest()
@@ -382,6 +383,34 @@ class DealbotApp(ctk.CTk if ctk else object):
             self._sort_col = col
             self._sort_reverse = col == "zeit"
         self._render_deals()
+
+    def _load_recent_deals(self, limit: int = 200):
+        """Beim Start die letzten Events (new/price_drop) aus der DB in die Tabelle laden,
+        damit die Liste nicht leer startet."""
+        rows = self.conn.execute(
+            "SELECT e.ad_id, e.profile, e.kind, e.price, e.old_price, e.created_at, a.title,"
+            " a.bundesland, a.paylivery FROM events e LEFT JOIN ads a ON a.ad_id = e.ad_id"
+            " WHERE e.kind IN ('new','price_drop') ORDER BY e.created_at DESC LIMIT ?", (limit,)).fetchall()
+        for r in reversed(rows):
+            try:
+                ts = datetime.fromisoformat(r["created_at"])
+                zeit = ts.astimezone().strftime("%d.%m. %H:%M")
+            except (ValueError, TypeError):
+                zeit = ""
+            price = r["price"]
+            self._deal_rows.append({
+                "zeit": zeit, "titel": r["title"] or f"Anzeige {r['ad_id']}", "profil": r["profile"],
+                "preis": f"{price:.2f} €" if price is not None else "k. A.",
+                "preis_val": price if price is not None else -1,
+                "score": "-", "score_val": None, "fb": "",
+                "gewinn": "-", "gewinn_val": None,
+                "risiko": 0, "risiko_txt": "",
+                "bundesland": r["bundesland"] or "", "paylivery": "✓" if r["paylivery"] else "",
+                "paylivery_val": bool(r["paylivery"]),
+                "url": f"https://www.willhaben.at/iad/{r['ad_id']}", "ad_id": r["ad_id"],
+            })
+        if self._deal_rows:
+            self._render_deals()
 
     def _render_deals(self):
         bl = self.cfg.filter_bundesland or "Alle"
@@ -669,6 +698,10 @@ class DealbotApp(ctk.CTk if ctk else object):
 
     def _full_reset(self):
         import tkinter.messagebox as mb
+        if self.thread and self.thread.is_alive():
+            self.thread.stop()
+            self.start_btn.configure(text="▶ Start")
+            self._log("Monitoring vor Reset gestoppt.")
         if not mb.askyesno("Reset", "Wirklich ALLES zurücksetzen?\n\n"
                                      "- Deal-Liste leeren\n- Datenbank (Anzeigen, Events, Mediane, Feedback) löschen\n"
                                      "- Filter auf Alle/egal, Benachrichtigungen aus", parent=self):

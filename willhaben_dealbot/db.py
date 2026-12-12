@@ -51,6 +51,7 @@ CREATE TABLE IF NOT EXISTS deal_feedback (
 CREATE INDEX IF NOT EXISTS idx_ads_profile ON ads(profile);
 CREATE INDEX IF NOT EXISTS idx_ads_last_alert ON ads(last_alert);
 CREATE INDEX IF NOT EXISTS idx_events_created ON events(created_at);
+CREATE INDEX IF NOT EXISTS idx_events_ad_created ON events(ad_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_events_profile ON events(profile);
 CREATE INDEX IF NOT EXISTS idx_price_stats_profile ON price_stats(profile, updated_at);
 CREATE INDEX IF NOT EXISTS idx_feedback_ad ON deal_feedback(ad_id);
