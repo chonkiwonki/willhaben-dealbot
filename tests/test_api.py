@@ -154,3 +154,19 @@ def test_search_ads_page_falls_back_to_html(profile, monkeypatch):
     monkeypatch.setattr(api, "http_get_text", lambda url, params=None, timeout=30: html)
     ads = api.search_ads_page(profile)
     assert ads and ads[0].ad_id == "9" and ads[0].title == "via HTML"
+
+
+def test_search_ads_page_all_endpoints_fail_shows_paths(profile, monkeypatch):
+    monkeypatch.setattr(api.time, "sleep", lambda s: None)
+    monkeypatch.setattr(api, "http_get_text",
+                        lambda url, params=None, timeout=30: (_ for _ in ()).throw(
+                            api.ApiError(f"HTTP 404 ({api.short_url(url)})")))
+    monkeypatch.setattr(api, "http_get_json",
+                        lambda url, params=None, timeout=30: (_ for _ in ()).throw(
+                            api.ApiError(f"HTTP 404 ({api.short_url(url)})")))
+    with pytest.raises(api.ApiError) as excinfo:
+        api.search_ads_page(profile)
+    msg = str(excinfo.value)
+    assert "/iad/kaufen-und-verkaufen/marktplatz" in msg
+    assert "/iapi/search" in msg
+    assert "keyword" not in msg

@@ -241,14 +241,25 @@ def search_ads_page(profile, page: int = 1, get_json=None) -> list[Ad]:
     params = build_search_params(profile, page=page)
     if get_json is None:
         def get_json():
+            errors = []
+            html_param_sets = [
+                {"keyword": profile.keywords, "page": page, "rows": ROWS_PER_PAGE},
+                {"keyword": profile.keywords, "page": page},
+                {"keyword": profile.keywords},
+            ]
+            if profile.category_id:
+                html_param_sets[0]["categoryId"] = profile.category_id
+            for html_params in html_param_sets:
+                try:
+                    html = http_get_text(SEARCH_PAGE_URL, params=html_params)
+                    return parse_search_html(html)
+                except ApiError as exc:
+                    errors.append(str(exc))
             try:
                 return http_get_json(SEARCH_URL, params=params)
-            except ApiError:
-                html_params = {"keyword": profile.keywords, "page": page, "rows": ROWS_PER_PAGE}
-                if profile.category_id:
-                    html_params["categoryId"] = profile.category_id
-                html = http_get_text(SEARCH_PAGE_URL, params=html_params)
-                return parse_search_html(html)
+            except ApiError as exc:
+                errors.append(str(exc))
+                raise ApiError("; ".join(errors)) from exc
     data = fetch_with_backoff(get_json)
     if isinstance(data, list):
         return data
