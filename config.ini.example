@@ -3,8 +3,7 @@
 ;
 ; [DEFAULT] gilt global für alle Suchprofile:
 ;   ntfy_topic            ntfy.sh Topic für Push-Benachrichtigungen
-;                         (z. B. willhaben-dana-x7k2p; leer = Kanal aus)
-;                         Im GitHub-Cron wird stattdessen das Secret NTFY_TOPIC genutzt.
+;                         (z. B. willhaben-dana-x7k2p; leer = Kanal aus, nur Toast)
 ;   sound_enabled         Akustik-Alert bei Deals: ja/nein (Standard ja)
 ;   sound_volume          Lautstärke des Akustik-Alerts in % (0-100, Standard 80)
 ;   min_interval_seconds  Mindestabstand zwischen zwei Suchen desselben Profils

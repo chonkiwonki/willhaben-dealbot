@@ -9,9 +9,9 @@ Alles läuft lokal auf deinem Computer. Keine Programmierkenntnisse nötig: exe 
 Die exe **WillhabenDealbot.exe** (aus den Releases, siehe unten) startet eine grafische Oberfläche (dunkles Theme, 1100x700) — es ist kein Konsolenfenster nötig:
 
 - **Start/Stop-Button** oben links startet/beendet die Überwachung; daneben siehst du den Status („läuft“) und „nächste Abfrage in X Sekunden“. Das Monitoring läuft in einem Hintergrund-Thread, die GUI bleibt immer bedienbar; Stop beendet sauber.
-- **Tab „Deals“:** Live-Tabelle aller gefundenen Deals (Zeit, Titel, Preis, Deal-Score in %). **Doppelklick auf eine Zeile** öffnet die Anzeige im Standard-Browser. Darunter ein Log der letzten Meldungen (max. 200 Zeilen). Oben rechts: **„📨 Testnachricht senden“**.
+- **Tab „Deals“:** Live-Tabelle aller Deals mit **Profil- und Feedback-Spalte**, Spalten-Sortierung per Klick auf den Kopf, Filter (Profil, Score ab X, Textsuche im Titel), **Rechtsklick auf eine Zeile** → „✅ Echter Deal / ❌ Fehlalarm / 💰 Gekauft (Preis)“ (wird in `deal_feedback` gespeichert und als Symbol in der Zeile markiert), **📄 CSV-Export** (Standard: Downloads). **Doppelklick** öffnet die Anzeige im Browser. Darunter ein Log (max. 200 Zeilen).
 - **Tab „Suchprofile“:** alle Profile aus der `config.ini` werden angezeigt und können **hinzugefügt, bearbeitet und gelöscht** werden. „💾 In config.ini speichern“ schreibt die Änderungen zurück in die Datei — die exe funktioniert danach auch ohne GUI weiter.
-- **Tab „Statistik“:** Median-Preisentwicklung des gewählten Profils als Diagramm (aus `price_stats`) sowie die Zähler „Deals heute“ und „aktive Profile“.
+- **Tab „Statistik“:** Median-Preisverlauf als Diagramm, Zähler „Deals heute“/„aktive Profile“ sowie **Kalibrierungs-Vorschau** (Trefferquote echte Deals der letzten 30 Tage je Profil mit Hinweis zur Schwelle).
 - **Erststart ohne config.ini:** geführter Einrichtungsdialog fragt ntfy-Topic, Suchbegriff und Preisbereich ab und legt automatisch ein Profil an.
 - **Akustik-Alert + Fensterblinken** bei jedem Deal (in den Einstellungen mit Lautstärke-Regler ein-/ausschaltbar).
 - **Stille-Fehler-Erkennung:** liefert ein Profil über 2 Stunden null Ergebnisse, obwohl ein Median bekannt ist, erscheint die Warnung „Profil X liefert seit über 2h keine Daten – API prüfen“ im Log und in der Statusanzeige.
@@ -98,21 +98,10 @@ Die fertige exe wird automatisch gebaut und als Release veröffentlicht, sobald 
 
 Zum Selbstbauen: `pip install -r requirements.txt pyinstaller` und `pyinstaller --onefile --windowed --name WillhabenDealbot --icon icon.ico --collect-all tzdata --add-data "config.example.ini;." --add-data "icon.ico;." dealbot_gui.py` (Ergebnis in `dist/`; `--collect-all tzdata` für die Zeitzone Europe/Vienna, `--add-data` damit Beispiel-config und Icon in der exe liegen. Die exe erwartet `config.ini` **neben der exe**, nicht im Temp-Ordner). Die reine Konsolen-Version bleibt verfügbar: `python dealbot.py run`.
 
-### 3b. Alternative: Nur Cron-Modus auf GitHub (ohne lokalen PC)
-
-Das Repo kann stattdessen direkt auf GitHub laufen (Workflow `.github/workflows/monitor.yml`, alle 30 Minuten per Cron):
-
-1. **Repo privat halten** (keine öffentlichen Releases/Logs mit Daten).
-2. In den Repo-Einstellungen unter **Settings → Secrets and variables → Actions** das Secret `NTFY_TOPIC` anlegen (dein ntfy.sh-Topic).
-3. Eine `config.ini` **ohne** ntfy_topic (kommt im Cron aus dem Secret `NTFY_TOPIC` via Umgebungsvariable, hat Vorrang) mit den gewünschten Suchprofilen ins Repo committen.
-4. Fertig – Treffer kommen als **ntfy-Push direkt aufs Handy**, ganz ohne Doppelklick. Im Cron-Modus wird nur der ntfy-Kanal genutzt (kein Windows-Toast auf dem Runner). Manuell testen: Reiter **Actions → „willhaben-dealbot (Cron)“ → „Run workflow“**.
-
-Die SQLite-Datenbank (`dealbot.db`) wird zwischen den Läufen über den Actions-Cache gesichert, damit keine Doppel-Alarme entstehen.
-
 ### 4. Dealbot laufen lassen
 
 - Doppelklick auf die exe (oder `python dealbot.py run`) startet die Dauerüberwachung. Im konfigurierten Intervall (Default 60 s + Jitter) wird jedes Suchprofil abgefragt. Beenden mit `Strg+C` im Konsolenfenster.
-- Einmalig testen: `python dealbot.py run --once` bzw. `willhaben-dealbot.exe run --once`.
+- Einmalig testen / Diagnose: `python dealbot.py run --once` bzw. `willhaben-dealbot.exe run --once` (ein einzelner Prüfdurchlauf, ohne Dauer-Loop).
 - Übersicht aller gespeicherten Anzeigen: `python dealbot.py list`.
 
 **Tipp Autostart:** Die exe (mit `config.ini` daneben) in den Windows-Autostart-Ordner legen (`Win+R` → `shell:startup`).
@@ -153,11 +142,11 @@ Alle 70 Tests laufen mit gemockten API-Antworten – es wird kein echtes Netzwer
 - **SQLite:** WAL-Modus + `busy_timeout=30s` — GUI- und Worker-Thread können parallel schreiben, keine „database is locked“-Fehler.
 - **Retry:** Exponential-Backoff (5 s → 10 s), maximal 3 Versuche; danach Profil-Pause (30 Min) + Warnung.
 - **Zeitzone:** Anzeige „Minuten seit Einstellung“ und Log-Zeitstempel in Europe/Vienna.
-- **Log-Datei:** `data/dealbot.log` neben der exe, rotierend (max. 5 MB, 3 Backups) — für die Diagnose immer greifbar.
+- **Log-Datei:** `data/dealbot.log`, rotierend (max. 5 MB, 3 Backups). Ist der Programmordner nicht beschreibbar (z. B. unter `C:\Programme`), weicht das Tool nach `%LOCALAPPDATA%\WillhabenDealbot\data` aus und meldet das im Log.
 - **Sauberes Beenden:** Stop/Strg+C beendet den Worker-Thread sauber (Daemon-Thread + stop_event, auch mitten in einer HTTP-Anfrage durch Timeout)."
 
 ## Hinweise
 
 - Das Tool nutzt die öffentlichen JSON-Endpunkte der willhaben-Weboberfläche. Die genauen Endpunkt-Adressen und Parameter stehen als Konstanten oben in `willhaben_dealbot/api.py` und können bei Änderungen durch willhaben dort angepasst werden.
 - Bitte die Nutzungsbedingungen von willhaben.at beachten; durch das Intervall-Limit, Backoff und Jitter wird die Seite geschont.
-- Das ntfy-Topic ist ein Geheimnis (darüber kann jeder pushen/lesen) – nicht committen, lokal in der `config.ini` lassen bzw. im Cron-Modus als Secret `NTFY_TOPIC`. Im Cron-Modus das Repo **privat** lassen.
+- Das ntfy-Topic ist ein Geheimnis (darüber kann jeder pushen/lesen) – nicht committen, lokal in der `config.ini` lassen.

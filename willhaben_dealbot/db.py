@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import sqlite3
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS ads (
@@ -34,11 +34,67 @@ CREATE TABLE IF NOT EXISTS events (
     old_price REAL,
     created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS deal_feedback (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ad_id TEXT NOT NULL,
+    profile TEXT NOT NULL,
+    verdict TEXT NOT NULL,
+    buy_price REAL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_ads_profile ON ads(profile);
+CREATE INDEX IF NOT EXISTS idx_ads_last_alert ON ads(last_alert);
+CREATE INDEX IF NOT EXISTS idx_events_created ON events(created_at);
+CREATE INDEX IF NOT EXISTS idx_events_profile ON events(profile);
+CREATE INDEX IF NOT EXISTS idx_price_stats_profile ON price_stats(profile, updated_at);
+CREATE INDEX IF NOT EXISTS idx_feedback_ad ON deal_feedback(ad_id);
 """
+
+SCHEMA_VERSION = 2
+CLEANUP_DAYS = 90
 
 
 def utcnow() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def migrate(conn: sqlite3.Connection) -> None:
+    version = conn.execute("PRAGMA user_version").fetchone()[0]
+    if version < SCHEMA_VERSION:
+        conn.executescript(SCHEMA)
+        conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+        conn.commit()
+
+
+def record_feedback(conn: sqlite3.Connection, ad_id: str, profile: str, verdict: str,
+                    buy_price: float | None, now: datetime) -> None:
+    conn.execute(
+        "INSERT INTO deal_feedback (ad_id, profile, verdict, buy_price, created_at) VALUES (?, ?, ?, ?, ?)",
+        (ad_id, profile, verdict, buy_price, now.isoformat()),
+    )
+    conn.commit()
+
+
+def get_feedback_for_ad(conn: sqlite3.Connection, ad_id: str) -> sqlite3.Row | None:
+    return conn.execute(
+        "SELECT * FROM deal_feedback WHERE ad_id = ? ORDER BY created_at DESC LIMIT 1", (ad_id,)
+    ).fetchone()
+
+
+def feedback_stats_since(conn: sqlite3.Connection, profile: str, since: datetime) -> dict:
+    rows = conn.execute(
+        "SELECT verdict, COUNT(*) AS n FROM deal_feedback WHERE profile = ? AND created_at >= ?"
+        " GROUP BY verdict", (profile, since.isoformat())).fetchall()
+    return {row["verdict"]: row["n"] for row in rows}
+
+
+def cleanup_old_data(conn: sqlite3.Connection, now: datetime,
+                     days: int = CLEANUP_DAYS) -> tuple[int, int]:
+    cutoff = (now - timedelta(days=days)).isoformat()
+    cur_e = conn.execute("DELETE FROM events WHERE created_at < ?", (cutoff,))
+    cur_a = conn.execute("DELETE FROM ads WHERE last_seen < ?", (cutoff,))
+    conn.commit()
+    return cur_e.rowcount, cur_a.rowcount
 
 
 def connect(path: str) -> sqlite3.Connection:
@@ -50,9 +106,8 @@ def connect(path: str) -> sqlite3.Connection:
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA busy_timeout = 30000")
     conn.execute("PRAGMA journal_mode = WAL")
-    conn.executescript(SCHEMA)
     columns = [row["name"] for row in conn.execute("PRAGMA table_info(ads)").fetchall()]
-    if "last_alert" not in columns:
+    if columns and "last_alert" not in columns:
         conn.execute("ALTER TABLE ads ADD COLUMN last_alert TEXT")
     row = conn.execute(
         "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'price_stats'"
@@ -66,6 +121,8 @@ def connect(path: str) -> sqlite3.Connection:
             "DROP TABLE price_stats_old;"
         )
     conn.commit()
+    conn.executescript(SCHEMA)
+    migrate(conn)
     return conn
 
 

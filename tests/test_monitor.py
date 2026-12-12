@@ -76,7 +76,7 @@ def test_run_once_skips_recent_profile(conn, cfg, make_ad, now):
     monitor.run_once(cfg, conn, search, now=now)
     monitor.run_once(cfg, conn, search, now=now + timedelta(minutes=1))
     assert calls == ["iphone"]
-    monitor.run_once(cfg, conn, search, now=now + timedelta(minutes=3))
+    monitor.run_once(cfg, conn, search, now=now + timedelta(hours=2))
     assert calls == ["iphone", "iphone"]
 
 

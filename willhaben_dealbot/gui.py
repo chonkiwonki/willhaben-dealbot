@@ -4,14 +4,14 @@ import queue
 import random
 import threading
 import webbrowser
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from . import db as db_module
 from .api import search_ads, search_ads_paged
 from .config import (PROGRAM_DIR, Config, SearchProfile, bundled_file, load_config,
-                     load_example_profiles, save_config)
-from .monitor import run_once
+                     load_example_profiles, resolve_data_dir, save_config)
+from .monitor import calibration_hint, run_once
 from .notify import (ICON_PATH, AcousticAlert, MultiNotifier, NtfyNotifier,
                      WindowsToastNotifier, flash_window)
 from .cli import setup_logging
@@ -176,7 +176,7 @@ class DealbotApp(ctk.CTk if ctk else object):
 
     def _load_and_build(self, cfg: Config | None = None):
         self.cfg = cfg or load_config(self.config_path)
-        db_path = str(PROGRAM_DIR / self.cfg.db_path)
+        db_path = self._resolve_db_path()
         self.conn = db_module.connect(db_path)
         notifiers = []
         self.ntfy = None
@@ -290,29 +290,136 @@ class DealbotApp(ctk.CTk if ctk else object):
     def _build_deals_tab(self):
         self._style_tree(None)
         self.tab_deals.grid_columnconfigure(0, weight=1)
-        self.tab_deals.grid_rowconfigure(0, weight=3)
-        self.tab_deals.grid_rowconfigure(2, weight=1)
+        self.tab_deals.grid_rowconfigure(1, weight=3)
+        self.tab_deals.grid_rowconfigure(3, weight=1)
+        self._deal_rows = []          # alle Deals: dict(zeit, titel, profil, preis, score, fb, url, hit)
+        self._sort_col = "zeit"
+        self._sort_reverse = True
+
+        filter_bar = ctk.CTkFrame(self.tab_deals, fg_color="transparent")
+        filter_bar.grid(row=0, column=0, sticky="ew", padx=8, pady=(8, 0))
+        ctk.CTkLabel(filter_bar, text="Filter:", font=self.base_font).pack(side="left", padx=(0, 6))
+        profile_names = ["Alle"] + [p.name for p in self.cfg.profiles]
+        self.filter_profile_var = ctk.StringVar(value="Alle")
+        ctk.CTkOptionMenu(filter_bar, values=profile_names, variable=self.filter_profile_var,
+                          width=140, command=lambda _: self._render_deals()).pack(side="left", padx=4)
+        ctk.CTkLabel(filter_bar, text="Score ab %:", font=self.base_font).pack(side="left", padx=(10, 2))
+        self.filter_score_entry = ctk.CTkEntry(filter_bar, width=60, placeholder_text="0")
+        self.filter_score_entry.pack(side="left", padx=2)
+        self.filter_score_entry.bind("<Return>", lambda _: self._render_deals())
+        ctk.CTkButton(filter_bar, text="Anwenden", width=80, height=28, corner_radius=8,
+                      command=self._render_deals).pack(side="left", padx=4)
+        ctk.CTkLabel(filter_bar, text="Suche:", font=self.base_font).pack(side="left", padx=(10, 2))
+        self.filter_search_entry = ctk.CTkEntry(filter_bar, width=160, placeholder_text="Titel ...")
+        self.filter_search_entry.pack(side="left", padx=2)
+        self.filter_search_entry.bind("<Return>", lambda _: self._render_deals())
+        ctk.CTkButton(filter_bar, text="📄 CSV exportieren", height=28, corner_radius=8,
+                      command=self.export_csv).pack(side="right", padx=4)
+
         table_frame = ctk.CTkFrame(self.tab_deals, corner_radius=10)
-        table_frame.grid(row=0, column=0, sticky="nsew", padx=8, pady=(8, 4))
+        table_frame.grid(row=1, column=0, sticky="nsew", padx=8, pady=4)
         table_frame.grid_columnconfigure(0, weight=1)
         table_frame.grid_rowconfigure(0, weight=1)
-        columns = ("zeit", "titel", "preis", "score")
+        columns = ("zeit", "titel", "profil", "preis", "score", "fb")
         self.deal_tree = ttk.Treeview(table_frame, columns=columns, show="headings")
-        for col, text, width in [("zeit", "Zeit", 140), ("titel", "Titel", 560),
-                                 ("preis", "Preis", 110), ("score", "Deal-Score", 110)]:
-            self.deal_tree.heading(col, text=text)
+        for col, text, width in [("zeit", "Zeit", 130), ("titel", "Titel", 480), ("profil", "Profil", 110),
+                                 ("preis", "Preis", 100), ("score", "Deal-Score", 100), ("fb", "Feedback", 90)]:
+            self.deal_tree.heading(col, text=text, command=lambda c=col: self._sort_deals(c))
             self.deal_tree.column(col, width=width, anchor="w")
         scrollbar = ttk.Scrollbar(table_frame, orient="vertical", command=self.deal_tree.yview)
         self.deal_tree.configure(yscrollcommand=scrollbar.set)
         self.deal_tree.grid(row=0, column=0, sticky="nsew", padx=(6, 0), pady=6)
         scrollbar.grid(row=0, column=1, sticky="ns", pady=6, padx=(0, 6))
         self.deal_tree.bind("<Double-1>", self._open_selected_ad)
+        self.deal_tree.bind("<Button-3>", self._on_row_rightclick)
         self.deal_urls = {}
         ctk.CTkLabel(self.tab_deals, text="Log (letzte Meldungen):",
-                     font=self.base_font).grid(row=1, column=0, sticky="w", padx=10, pady=(4, 0))
+                     font=self.base_font).grid(row=2, column=0, sticky="w", padx=10, pady=(4, 0))
         self.log_box = ctk.CTkTextbox(self.tab_deals, font=self.mono_font, corner_radius=10)
-        self.log_box.grid(row=2, column=0, sticky="nsew", padx=8, pady=(2, 8))
+        self.log_box.grid(row=3, column=0, sticky="nsew", padx=8, pady=(2, 8))
         self.log_box.configure(state="disabled")
+
+    def _sort_deals(self, col):
+        if self._sort_col == col:
+            self._sort_reverse = not self._sort_reverse
+        else:
+            self._sort_col = col
+            self._sort_reverse = col == "zeit"
+        self._render_deals()
+
+    def _render_deals(self):
+        self.deal_tree.delete(*self.deal_tree.get_children())
+        self.deal_urls = {}
+        try:
+            min_score = float(self.filter_score_entry.get().strip() or 0)
+        except ValueError:
+            min_score = 0.0
+        profile_filter = self.filter_profile_var.get()
+        search = self.filter_search_entry.get().strip().lower()
+        rows = [r for r in self._deal_rows
+                if (profile_filter == "Alle" or r["profil"] == profile_filter)
+                and (r["score_val"] is None or r["score_val"] >= min_score)
+                and (not search or search in r["titel"].lower())]
+        key_fn = {
+            "zeit": lambda r: r["zeit"], "titel": lambda r: r["titel"],
+            "profil": lambda r: r["profil"], "preis": lambda r: r["preis_val"],
+            "score": lambda r: r["score_val"] if r["score_val"] is not None else -1,
+            "fb": lambda r: r["fb"],
+        }[self._sort_col]
+        rows.sort(key=key_fn, reverse=self._sort_reverse)
+        for r in rows[:500]:
+            iid = self.deal_tree.insert("", "end", values=(r["zeit"], r["titel"], r["profil"],
+                                                           r["preis"], r["score"], r["fb"]))
+            self.deal_urls[iid] = r["url"]
+            r["iid"] = iid
+
+    def _on_row_rightclick(self, event):
+        iid = self.deal_tree.identify_row(event.y)
+        if not iid:
+            return
+        self.deal_tree.selection_set(iid)
+        row = next((r for r in self._deal_rows if r.get("iid") == iid), None)
+        if row is None:
+            return
+        import tkinter as tk
+        menu = tk.Menu(self, tearoff=0)
+        menu.add_command(label="✅ Echter Deal", command=lambda: self._mark_feedback(row, "echter_deal", None))
+        menu.add_command(label="❌ Fehlalarm", command=lambda: self._mark_feedback(row, "fehlalarm", None))
+        menu.add_command(label="💰 Gekauft ...", command=lambda: self._mark_feedback(row, "gekauft", self._ask_buy_price()))
+        menu.tk_popup(event.x_root, event.y_root)
+
+    def _ask_buy_price(self):
+        import tkinter.simpledialog as sd
+        val = sd.askstring("Gekauft", "Eingekaufter Preis (EUR):", parent=self)
+        try:
+            return float(val.replace(",", ".")) if val else None
+        except ValueError:
+            return None
+
+    def _mark_feedback(self, row, verdict, buy_price):
+        from . import db as dbm
+        dbm.record_feedback(self.conn, row["ad_id"], row["profil"], verdict, buy_price,
+                            dbm.utcnow())
+        row["fb"] = {"echter_deal": "✅", "fehlalarm": "❌", "gekauft": "💰"}[verdict]
+        self._render_deals()
+        self._log(f"Feedback: {row['titel'][:40]} -> {verdict}")
+
+    def export_csv(self):
+        import csv
+        from tkinter import filedialog
+        default_dir = str(Path.home() / "Downloads")
+        path = filedialog.asksaveasfilename(
+            parent=self, initialdir=default_dir, initialfile="willhaben-deals.csv",
+            defaultextension=".csv", filetypes=[("CSV", "*.csv")])
+        if not path:
+            return
+        with open(path, "w", newline="", encoding="utf-8-sig") as fh:
+            writer = csv.writer(fh, delimiter=";")
+            writer.writerow(["Zeit", "Titel", "Profil", "Preis", "Deal-Score %", "Feedback", "Kaufpreis", "URL"])
+            for r in self._deal_rows:
+                writer.writerow([r["zeit"], r["titel"], r["profil"], r["preis"], r["score"],
+                                 r["fb"], "", r["url"]])
+        self._log(f"CSV exportiert: {path} ({len(self._deal_rows)} Zeilen)")
 
     def _build_profiles_tab(self):
         left = ctk.CTkFrame(self.tab_profiles)
@@ -359,10 +466,23 @@ class DealbotApp(ctk.CTk if ctk else object):
                       command=self._refresh_stats).pack(side="left", padx=5)
         self.counter_label = ctk.CTkLabel(top, text="", font=self.base_font)
         self.counter_label.pack(side="left", padx=20)
+        self.calibration_label = ctk.CTkLabel(self.tab_stats, text="", font=ctk.CTkFont(size=12),
+                                              text_color="#ffcc66", wraplength=900, justify="left")
+        self.calibration_label.pack(fill="x", padx=10, pady=(0, 6))
         self.chart_canvas = ctk.CTkCanvas(self.tab_stats, bg="#212121", highlightthickness=1,
                                          highlightbackground="#3a3a3a")
         self.chart_canvas.pack(fill="both", expand=True, padx=5, pady=5)
         self.after(300, self._refresh_stats)
+
+    def _resolve_db_path(self) -> str:
+        path = Path(self.cfg.db_path)
+        if not path.is_absolute():
+            try:
+                path = resolve_data_dir() / path.name
+            except RuntimeError as exc:
+                self._log(f"⚠️ {exc} - DB landet im Programmordner.")
+                path = PROGRAM_DIR / path.name
+        return str(path)
 
     def toggle_monitoring(self):
         if self.thread and self.thread.is_alive():
@@ -370,7 +490,7 @@ class DealbotApp(ctk.CTk if ctk else object):
             self.start_btn.configure(text="▶ Start")
             self._log("Monitoring wird beendet ...")
             return
-        self.thread = MonitorThread(self.cfg, str(PROGRAM_DIR / self.cfg.db_path),
+        self.thread = MonitorThread(self.cfg, self._resolve_db_path(),
                                     self.out_queue, self.notifier)
         self.thread.start()
         self.start_btn.configure(text="⏹ Stop")
@@ -493,16 +613,19 @@ class DealbotApp(ctk.CTk if ctk else object):
         self.after(1000, self._tick_countdown)
 
     def _add_deal_row(self, hit):
-        now = datetime.now(timezone.utc)
+        now = vienna_now()
         zeit = now.strftime("%d.%m. %H:%M")
         preis = f"{hit.ad.price:.2f} €" if hit.ad.price is not None else "k. A."
         score = f"{hit.deal_score:.0f} %" if hit.deal_score is not None else "-"
-        iid = self.deal_tree.insert("", "end", values=(zeit, hit.ad.title, preis, score))
-        self.deal_urls[iid] = hit.ad.url
-        if len(self.deal_tree.get_children()) > 500:
-            oldest = self.deal_tree.get_children()[0]
-            self.deal_urls.pop(oldest, None)
-            self.deal_tree.delete(oldest)
+        self._deal_rows.append({
+            "zeit": zeit, "titel": hit.ad.title, "profil": hit.profile, "preis": preis,
+            "preis_val": hit.ad.price if hit.ad.price is not None else -1,
+            "score": score, "score_val": hit.deal_score, "fb": "",
+            "url": hit.ad.url, "ad_id": hit.ad.ad_id,
+        })
+        if len(self._deal_rows) > 2000:
+            self._deal_rows = self._deal_rows[-2000:]
+        self._render_deals()
         self._log(f"Deal ({hit.kind}): {hit.ad.title} | {preis} | Score {score}")
         try:
             self.acoustic.play()
@@ -584,7 +707,24 @@ class DealbotApp(ctk.CTk if ctk else object):
         active = len(self.cfg.profiles)
         self.counter_label.configure(
             text=f"Deals heute: {deals_today}   |   aktive Profile: {active}")
+        self._update_calibration()
         self._draw_chart()
+
+    def _update_calibration(self):
+        """Trefferquote (echte Deals / Feedback) der letzten 30 Tage je Profil + Hinweis."""
+        since = db_module.utcnow() - timedelta(days=30)
+        lines = []
+        for p in self.cfg.profiles:
+            stats = db_module.feedback_stats_since(self.conn, p.name, since)
+            total = sum(stats.values())
+            if total < 4:
+                continue
+            real = stats.get("echter_deal", 0) + stats.get("gekauft", 0)
+            quote = real / total
+            hint = calibration_hint(real, total)
+            lines.append(f"{p.name}: {real}/{total} echte Deals ({quote:.0%}) - {hint}")
+        self.calibration_label.configure(
+            text="Kalibrierung (letzte 30 Tage):\n" + ("\n".join(lines) if lines else "noch kein Feedback vorhanden"))
 
     def _draw_chart(self):
         canvas = self.chart_canvas

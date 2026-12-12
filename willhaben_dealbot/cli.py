@@ -10,19 +10,25 @@ from pathlib import Path
 
 from . import db as db_module
 from .api import search_ads, search_ads_paged
-from .config import PROGRAM_DIR, load_config
+from .config import PROGRAM_DIR, load_config, resolve_data_dir
 from .monitor import run_once
 from .notify import MultiNotifier, NtfyNotifier, WindowsToastNotifier, format_price
 
 log = logging.getLogger("willhaben_dealbot")
 
 DEFAULT_CONFIG = PROGRAM_DIR / "config.ini"
-LOG_FILE = PROGRAM_DIR / "data" / "dealbot.log"
+def default_log_file() -> Path:
+    try:
+        return resolve_data_dir() / "dealbot.log"
+    except RuntimeError:
+        return PROGRAM_DIR / "dealbot.log"
 LOG_MAX_BYTES = 5 * 1024 * 1024
 LOG_BACKUPS = 3
 
 
-def setup_logging(verbose: bool = False, log_file: Path = LOG_FILE) -> None:
+def setup_logging(verbose: bool = False, log_file: Path | None = None) -> None:
+    if log_file is None:
+        log_file = default_log_file()
     handlers: list = [logging.StreamHandler(sys.stderr)]
     try:
         log_file.parent.mkdir(parents=True, exist_ok=True)
@@ -39,14 +45,18 @@ def _resolve_db_path(cfg, args) -> str:
     db_path = getattr(args, "db", None) or cfg.db_path
     path = Path(db_path)
     if not path.is_absolute():
-        path = PROGRAM_DIR / path
+        try:
+            path = resolve_data_dir() / path.name
+        except RuntimeError as exc:
+            log.warning("⚠️ %s - DB landet im Programmordner.", exc)
+            path = PROGRAM_DIR / path.name
     return str(path)
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="willhaben-dealbot",
-        description="Überwacht willhaben.at-Suchen und meldet neue Anzeigen sowie Preissenkungen per Telegram.",
+        description="Überwacht willhaben.at-Suchen und meldet neue Anzeigen sowie Preissenkungen (Toast/ntfy).",
     )
     parser.add_argument("--config", default=str(DEFAULT_CONFIG), help="Pfad zur config.ini")
     parser.add_argument("--db", default=None, help="Pfad zur SQLite-Datenbank (Standard: db_path aus config.ini)")
@@ -112,7 +122,7 @@ def cmd_run(cfg, args) -> int:
 def cmd_test_notify(cfg, args) -> int:
     notifier = _make_notifier(cfg)
     if notifier is None:
-        log.error("Kein Kanal konfiguriert (ntfy_topic in config.ini bzw. NTFY_TOPIC).")
+        log.error("Kein Kanal konfiguriert (ntfy_topic in config.ini).")
         return 2
     ok = notifier.send_message("✅ willhaben-dealbot: Benachrichtigungs-Test OK!")
     log.info("Testnachricht gesendet: %s", "OK" if ok else "FEHLER")

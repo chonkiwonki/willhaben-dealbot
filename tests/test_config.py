@@ -87,12 +87,12 @@ def test_save_config_roundtrip(tmp_path):
     assert neu.deal_threshold_percent == 25.0
 
 
-def test_env_var_overrides_ntfy_topic(tmp_path, monkeypatch):
+def test_env_var_does_not_override_ntfy_topic(tmp_path, monkeypatch):
     path = tmp_path / "config.ini"
     path.write_text("[DEFAULT]\nntfy_topic = datei-topic\n[search:x]\nkeywords = rad\n", encoding="utf-8")
     monkeypatch.setenv("NTFY_TOPIC", "env-topic")
     cfg = load_config(path)
-    assert cfg.ntfy_topic == "env-topic"
+    assert cfg.ntfy_topic == "datei-topic"  # Topic kommt nur aus der config.ini
     assert cfg.sound_enabled is True
     assert cfg.sound_volume == 80
 

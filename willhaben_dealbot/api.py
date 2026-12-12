@@ -52,25 +52,51 @@ class Ad:
     description: str = ""
 
 
+class _KeepAliveSession:
+    """Prozessweite HTTPS-Verbindung mit Keep-Alive (Reconnect bei Fehler)."""
+
+    def __init__(self):
+        import http.client
+        self._http = http.client
+        self._conn = None
+        self._host = None
+
+    def get(self, url: str, headers: dict, timeout: int):
+        parts = urllib.parse.urlsplit(url)
+        host = parts.netloc
+        path = parts.path + (f"?{parts.query}" if parts.query else "")
+        for attempt in (1, 2):
+            if self._conn is None or self._host != host:
+                self._conn = self._http.HTTPSConnection(host, timeout=timeout)
+                self._host = host
+            try:
+                self._conn.request("GET", path, headers=headers)
+                resp = self._conn.getresponse()
+                return resp.status, resp.read()
+            except Exception:
+                try:
+                    self._conn.close()
+                except Exception:
+                    pass
+                self._conn = None
+                if attempt == 2:
+                    raise
+
+
+_SESSION = _KeepAliveSession()
+
+
 def http_get_json(url: str, params: dict | None = None, timeout: int = DEFAULT_TIMEOUT) -> dict:
     if params:
         url = f"{url}?{urllib.parse.urlencode(params)}"
-    request = urllib.request.Request(
-        url,
-        headers={
-            "User-Agent": USER_AGENT,
-            "Accept": "application/json",
-        },
-    )
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
-            payload = response.read().decode("utf-8")
-    except urllib.error.HTTPError as exc:
-        raise ApiError(f"HTTP {exc.code} ({short_url(url)})") from exc
-    except urllib.error.URLError as exc:
-        raise ApiError(f"Netzwerkfehler ({short_url(url)}): {exc.reason}") from exc
+        status, body = _SESSION.get(url, {"User-Agent": USER_AGENT, "Accept": "application/json"}, timeout)
+    except Exception as exc:
+        raise ApiError(f"Netzwerkfehler ({short_url(url)}): {exc}") from exc
+    if status >= 400:
+        raise ApiError(f"HTTP {status} ({short_url(url)})")
     try:
-        return json.loads(payload)
+        return json.loads(body.decode("utf-8"))
     except json.JSONDecodeError as exc:
         raise ApiError(f"Ungültige JSON-Antwort ({short_url(url)})") from exc
 
@@ -233,14 +259,13 @@ def parse_search_response(data) -> list[Ad]:
 def http_get_text(url: str, params: dict | None = None, timeout: int = DEFAULT_TIMEOUT) -> str:
     if params:
         url = f"{url}?{urllib.parse.urlencode(params)}"
-    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "text/html"})
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
-            return response.read().decode("utf-8", errors="replace")
-    except urllib.error.HTTPError as exc:
-        raise ApiError(f"HTTP {exc.code} ({short_url(url)})") from exc
-    except urllib.error.URLError as exc:
-        raise ApiError(f"Netzwerkfehler ({short_url(url)}): {exc.reason}") from exc
+        status, body = _SESSION.get(url, {"User-Agent": USER_AGENT, "Accept": "text/html"}, timeout)
+    except Exception as exc:
+        raise ApiError(f"Netzwerkfehler ({short_url(url)}): {exc}") from exc
+    if status >= 400:
+        raise ApiError(f"HTTP {status} ({short_url(url)})")
+    return body.decode("utf-8", errors="replace")
 
 
 def _extract_bracketed_json(text: str, start: int) -> str | None:
@@ -340,26 +365,47 @@ def search_ads(profile, get_json=None) -> list[Ad]:
 
 def search_ads_paged(profile, max_ads: int = 300, get_json=None, progress=None,
                      max_workers: int = 3) -> list[Ad]:
-    """Seiten parallel laden (default 3 Worker), bis max_ads erreicht oder eine Seite leer ist."""
+    """Seiten parallel laden (default 3 Worker). Seiten-Fehler werden gezählt; bei
+    Fehlquote > 10 % wird sequenziell nachgeladen (Community-Beobachtung: parallel
+    kann willhaben leer/fehlerhaft antworten). Worker-Ausnahmen deadlocken nicht."""
     from concurrent.futures import ThreadPoolExecutor, as_completed
-    max_pages = (max_ads + ROWS_PER_PAGE - 1) // ROWS_PER_PAGE
-    ads: list[Ad] = []
-    done = 0
-    with ThreadPoolExecutor(max_workers=max_workers) as pool:
-        futures = {pool.submit(search_ads_page, profile, page, get_json): page
-                   for page in range(1, max_pages + 1)}
-        for future in as_completed(futures):
-            batch = future.result()
-            if batch:
-                ads.extend(batch)
-            done += 1
+    max_pages = max(1, (max_ads + ROWS_PER_PAGE - 1) // ROWS_PER_PAGE)
+
+    def fetch_sequential():
+        ads, page = [], 1
+        while len(ads) < max_ads and page <= max_pages:
+            batch = search_ads_page(profile, page=page, get_json=get_json)
+            if not batch:
+                break
+            ads.extend(batch)
+            page += 1
             if progress is not None:
                 progress(min(len(ads), max_ads), max_ads)
-            if not batch and done >= 1:
-                for f in futures:
-                    f.cancel()
-                break
-    return ads[:max_ads]
+        return ads[:max_ads]
+
+    if max_workers <= 1:
+        return fetch_sequential()
+    ads: list[Ad] = []
+    failures = 0
+    try:
+        with ThreadPoolExecutor(max_workers=max_workers) as pool:
+            futures = {pool.submit(search_ads_page, profile, p, get_json): p
+                       for p in range(1, max_pages + 1)}
+            for future in as_completed(futures):
+                try:
+                    batch = future.result()
+                except Exception:
+                    failures += 1
+                    continue
+                if batch:
+                    ads.extend(batch)
+                if progress is not None:
+                    progress(min(len(ads), max_ads), max_ads)
+    except Exception:
+        return fetch_sequential()
+    if failures and failures / max_pages > 0.10:
+        return fetch_sequential()
+    return ads[:max_ads] if ads else fetch_sequential()
 
 
 def fetch_ad_detail(ad_id: str, get_json=None) -> dict:

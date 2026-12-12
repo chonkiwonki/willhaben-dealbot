@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
 from . import db as db_module
-from .api import Ad, search_ads_paged
+from .api import Ad, ApiError, search_ads_paged
 
 ALERT_COOLDOWN_SECONDS = 24 * 3600
 SILENT_FAILURE_SECONDS = 2 * 3600
@@ -37,7 +37,16 @@ def ad_text(ad: Ad) -> str:
     return f"{ad.title} {ad.description}"
 
 
-def should_run(conn, profile_name: str, min_interval_seconds: int, now: datetime) -> bool:
+def profile_offset_seconds(profile_name: str, interval_seconds: int) -> int:
+    """Stabiler Staffel-Offset pro Profil (crc32), damit nicht alle Profile auf Offset 0 pollen."""
+    import zlib
+    if interval_seconds <= 0:
+        return 0
+    return zlib.crc32(profile_name.encode("utf-8")) % interval_seconds
+
+
+def should_run(conn, profile_name: str, min_interval_seconds: int, now: datetime,
+               offset_seconds: int = 0) -> bool:
     paused_raw = db_module.get_state(conn, f"paused:{profile_name}")
     if paused_raw:
         try:
@@ -52,7 +61,7 @@ def should_run(conn, profile_name: str, min_interval_seconds: int, now: datetime
         last_run = datetime.fromisoformat(raw)
     except ValueError:
         return True
-    return (now - last_run).total_seconds() >= min_interval_seconds
+    return (now - last_run).total_seconds() >= min_interval_seconds + offset_seconds
 
 
 def pause_profile(conn, profile_name: str, now: datetime,
@@ -157,11 +166,38 @@ def warmup_profile(conn, profile, now: datetime, paged_fn, progress_cb=None,
         if progress_cb is not None:
             progress_cb(profile.name, done, total)
     ads = paged_fn(profile, cb, max_ads)
+    if not ads:
+        raise ApiError(f"Warm-up lieferte 0 Anzeigen für Profil {profile.name}")
     prices = [a.price for a in ads if a.price is not None]
     median = statistics.median(prices) if prices else None
     db_module.insert_price_stat(conn, profile.name, median, len(prices), now)
     db_module.set_state(conn, f"warmup_done:{profile.name}", now.isoformat())
     return median, ads
+
+
+def calibration_hint(real_deals: int, total_feedback: int) -> str:
+    """Hinweis zur Schwellen-Kalibrierung anhand der Feedback-Quote (nur Anzeige)."""
+    if total_feedback < 4:
+        return "noch zu wenig Feedback"
+    quote = real_deals / total_feedback
+    if quote < 0.25:
+        return "⚠️ Schwelle senken - du bekommst evtl. zu wenig echte Deals"
+    if quote > 0.75:
+        return "⚠️ Schwelle anheben - du verpasst wohl Deals"
+    return "✅ Schwelle passt"
+
+
+def maybe_cleanup(conn, now: datetime, interval_seconds: int = 7 * 24 * 3600) -> None:
+    """Weekly-Job: events/ads älter als 90 Tage löschen."""
+    raw = db_module.get_state(conn, "last_cleanup")
+    if raw:
+        try:
+            if (now - datetime.fromisoformat(raw)).total_seconds() < interval_seconds:
+                return
+        except ValueError:
+            pass
+    db_module.cleanup_old_data(conn, now)
+    db_module.set_state(conn, "last_cleanup", now.isoformat())
 
 
 def run_once(cfg, conn, search_fn, notifier=None, now: datetime | None = None,
@@ -171,11 +207,12 @@ def run_once(cfg, conn, search_fn, notifier=None, now: datetime | None = None,
     results: dict[str, list[Hit]] = {}
     warmups = 0
     first = True
-    for profile in cfg.profiles:
+    for profile in list(cfg.profiles):  # Snapshot: Profil-Löschung zur Laufzeit ist sicher
         if between_profiles is not None and not first:
             between_profiles()
         first = False
-        if not should_run(conn, profile.name, cfg.min_interval_seconds, now):
+        offset = profile_offset_seconds(profile.name, cfg.min_interval_seconds)
+        if not should_run(conn, profile.name, cfg.min_interval_seconds, now, offset):
             results[profile.name] = []
             continue
         try:
@@ -218,6 +255,7 @@ def run_once(cfg, conn, search_fn, notifier=None, now: datetime | None = None,
         if suppressed > 0 and warnings is not None:
             warnings.append(f"Profil {profile.name}: {suppressed} weitere Deals dieser Runde nicht gemeldet (Limit {MAX_ALERTS_PER_RUN})")
         mark_run(conn, profile.name, now)
+    maybe_cleanup(conn, now)
     if warmups and notifier is not None:
         with_stats = sum(1 for p in cfg.profiles if db_module.get_price_stat(conn, p.name) is not None)
         total_ads = conn.execute("SELECT COUNT(*) AS n FROM ads").fetchone()["n"]

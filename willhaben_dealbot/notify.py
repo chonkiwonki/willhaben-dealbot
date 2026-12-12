@@ -77,7 +77,7 @@ class NtfyNotifier:
     def __init__(self, topic: str, post=None):
         topic = (topic or "").strip()
         if not topic:
-            raise ValueError("ntfy-Topic fehlt (ntfy_topic in config.ini bzw. NTFY_TOPIC)")
+            raise ValueError("ntfy-Topic fehlt (ntfy_topic in config.ini)")
         self.topic = topic
         self._post = post or _post
 

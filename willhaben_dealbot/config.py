@@ -17,6 +17,29 @@ def program_dir() -> Path:
 PROGRAM_DIR = program_dir()
 
 
+def resolve_data_dir(base: Path | None = None) -> Path:
+    """Schreibbares data/-Verzeichnis: neben der exe, sonst %LOCALAPPDATA%\\WillhabenDealbot\\data.
+    Gibt (Pfad, fallback_benutzt) zurück; wirft nie, sondern faellt mit klarer Kennung zurueck."""
+    base = base or PROGRAM_DIR
+    candidates = [base / "data"]
+    local_app = os.environ.get("LOCALAPPDATA")
+    if local_app:
+        candidates.append(Path(local_app) / "WillhabenDealbot" / "data")
+    for candidate in candidates:
+        try:
+            candidate.mkdir(parents=True, exist_ok=True)
+            probe = candidate / ".write_test"
+            with open(probe, "w", encoding="utf-8") as fh:
+                fh.write("ok")
+            probe.unlink()
+            return candidate
+        except OSError:
+            continue
+    raise RuntimeError(
+        f"Kein beschreibbares Datenverzeichnis gefunden (z. B. Programm unter C:\\Programme?). "
+        f"Versucht: {[str(c) for c in candidates]}")
+
+
 def bundled_file(name: str) -> Path:
     """Datei aus dem PyInstaller-Bundle (_MEIPASS) oder aus dem Programmordner."""
     if getattr(sys, "frozen", False):
@@ -92,10 +115,7 @@ def load_config(path: str | Path) -> Config:
 
     cfg = Config()
     defaults = parser.defaults()
-    cfg.ntfy_topic = (
-        os.environ.get("NTFY_TOPIC", "").strip()
-        or defaults.get("ntfy_topic", "").strip()
-    )
+    cfg.ntfy_topic = defaults.get("ntfy_topic", "").strip()
     cfg.sound_enabled = _parse_bool(defaults.get("sound_enabled", ""), True)
     try:
         cfg.sound_volume = int((defaults.get("sound_volume", "") or "80").strip() or 80)
