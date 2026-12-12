@@ -20,7 +20,7 @@ BACKOFF_BASE_SECONDS = 5
 BACKOFF_MAX_SECONDS = 120
 ROWS_PER_PAGE = 50
 
-LIST_KEYS = ("adsListAd", "ads", "results", "searchResult", "items")
+LIST_KEYS = ("adsListAd", "advertSummary", "ads", "results", "searchResult", "items")
 NO_PRICE_MARKERS = ("vb", "auf anfrage", "anfrage", "zu verschenken", "gratis", "tauschen", "kein preis")
 
 
@@ -151,18 +151,44 @@ def parse_created(value) -> datetime | None:
     return parsed.astimezone(timezone.utc)
 
 
+def _ad_attributes(entry: dict) -> dict:
+    """advertSummary-Format: Attribute als name -> value abbilden."""
+    attrs = {}
+    raw = entry.get("attributes")
+    if isinstance(raw, dict):
+        for pair in raw.get("attribute", []) or []:
+            if isinstance(pair, dict) and pair.get("name"):
+                values = pair.get("values") or []
+                attrs[str(pair["name"])] = values[0] if values else None
+    return attrs
+
+
+def _ad_page_url(entry: dict, ad_id: str) -> str:
+    links = entry.get("contextLinkList")
+    if isinstance(links, dict):
+        for link in links.get("contextLink", []) or []:
+            if isinstance(link, dict) and link.get("id") == "seoSelfLink" and link.get("relativePath"):
+                path = link["relativePath"].replace("/atverz", "", 1)
+                return f"https://www.willhaben.at/iad{path}"
+    return AD_PAGE_URL.format(ad_id=ad_id)
+
+
 def _parse_ad(entry: dict) -> Ad | None:
     ad_id = entry.get("id") or entry.get("adId") or entry.get("ad_id")
     if ad_id is None:
         return None
     ad_id = str(ad_id)
-    title = str(entry.get("title") or entry.get("name") or "(ohne Titel)")
-    price = _parse_price(entry.get("price", entry.get("priceAmount", entry.get("priceDisplay"))))
-    created = parse_created(
-        entry.get("created") or entry.get("publishDate") or entry.get("publishedAt") or entry.get("createdAt")
-    )
-    url = str(entry.get("url") or entry.get("link") or AD_PAGE_URL.format(ad_id=ad_id))
-    description = str(entry.get("description") or entry.get("text") or entry.get("shortDescription") or "")
+    attrs = _ad_attributes(entry)
+    title = str(entry.get("title") or entry.get("name") or attrs.get("TITLE") or entry.get("description") or "(ohne Titel)")
+    raw_price = entry.get("price", entry.get("priceAmount", entry.get("priceDisplay")))
+    if raw_price is None:
+        raw_price = attrs.get("PRICE")
+    price = _parse_price(raw_price)
+    raw_created = (entry.get("created") or entry.get("publishDate") or entry.get("publishedAt")
+                   or entry.get("createdAt") or attrs.get("CHANGED_String") or attrs.get("CHANGED"))
+    created = parse_created(raw_created)
+    url = str(entry.get("url") or entry.get("link") or "") or _ad_page_url(entry, ad_id)
+    description = str(entry.get("description") or entry.get("text") or attrs.get("BODY_DYN") or "")
     return Ad(ad_id=ad_id, title=title, price=price, created=created, url=url, description=description)
 
 

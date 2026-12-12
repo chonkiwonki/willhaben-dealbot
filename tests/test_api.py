@@ -143,6 +143,27 @@ def test_parse_search_html_without_next_data_raises():
         api.parse_search_html("<html><body>404</body></html>")
 
 
+def test_parse_advert_summary_format():
+    entry = {
+        "id": "1307411170",
+        "description": "Iphone 13 in rose 128GB",
+        "attributes": {"attribute": [
+            {"name": "TITLE", "values": ["Iphone 13 in rose 128GB"]},
+            {"name": "PRICE", "values": ["250"]},
+            {"name": "CHANGED_String", "values": ["2026-12-12T10:41:24Z"]},
+        ]},
+        "contextLinkList": {"contextLink": [
+            {"id": "seoSelfLink", "relativePath": "/atverz/kaufen-und-verkaufen/d/iphone-13-1307411170/"},
+        ]},
+    }
+    ad = api._parse_ad(entry)
+    assert ad.ad_id == "1307411170"
+    assert ad.title == "Iphone 13 in rose 128GB"
+    assert ad.price == 250.0
+    assert ad.created is not None and ad.created.year == 2026
+    assert ad.url == "https://www.willhaben.at/iad/kaufen-und-verkaufen/d/iphone-13-1307411170/"
+
+
 def test_parse_search_html_next_f_chunks():
     import json
     ads_json = json.dumps([{"id": 777, "title": "PS5 next_f", "price": 449.0}])
