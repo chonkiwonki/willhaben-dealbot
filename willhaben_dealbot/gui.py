@@ -794,10 +794,32 @@ class DealbotApp(ctk.CTk if ctk else object):
                            fill="#aaaaaa", font=("Segoe UI", 11))
 
 
+def _install_crash_handler():
+    """Jeder unbehandelte Fehler (Haupt- und Worker-Thread) landet samt Stacktrace im Log."""
+    import logging
+    import sys
+    import threading
+    import traceback
+
+    def hook(exc_type, exc, tb):
+        logging.getLogger("willhaben_dealbot").error(
+            "UNBEHANDELTER FEHLER:\n" + "".join(traceback.format_exception(exc_type, exc, tb)))
+        try:
+            import tkinter.messagebox as mb
+            mb.showerror("willhaben-dealbot — Fehler",
+                         f"{exc_type.__name__}: {exc}\n\nDetails siehe data/dealbot.log")
+        except Exception:
+            pass
+
+    sys.excepthook = hook
+    threading.excepthook = lambda args: hook(args.exc_type, args.exc_value, args.exc_traceback)
+
+
 def main():
     if ctk is None:
         raise SystemExit("customtkinter ist nicht installiert: pip install customtkinter")
     setup_logging(verbose=False)
+    _install_crash_handler()
     app = DealbotApp()
     app.protocol("WM_DELETE_WINDOW", app.on_close)
     app.mainloop()

@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Generiert icon.ico (willhaben-artig: gelbes abgerundetes Quadrat, dunkles 'w'-Glyph).
+"""Generiert icon.ico (GUI-Style: akzentblaues abgerundetes Quadrat, weisses 'w'-Glyph).
 Nur stdlib. Ausfuehren: python make_icon.py  -> schreibt icon.ico"""
 import struct
 import zlib
 
-YELLOW = (255, 221, 0)      # willhaben-artiges Gelb
-DARK = (26, 26, 26)
+ACCENT = (31, 111, 235)     # GUI-Akzentblau #1f6feb
+WHITE = (255, 255, 255)
 SIZES = [16, 32, 48, 64, 128, 256]
 
 
@@ -42,16 +42,16 @@ def w_glyph(size):
 
 
 def render_png(size):
-    mask = rounded_rect_mask(size, size // 5)
+    mask = rounded_rect_mask(size, size // 4)
     glyph = w_glyph(size)
     rows = []
     for y in range(size):
         row = b"\x00"
         for x in range(size):
             if glyph[y][x] and mask[y][x]:
-                row += bytes((*DARK, 255))
+                row += bytes((*WHITE, 255))
             elif mask[y][x]:
-                row += bytes((*YELLOW, 255))
+                row += bytes((*ACCENT, 255))
             else:
                 row += bytes((0, 0, 0, 0))
         rows.append(row)
