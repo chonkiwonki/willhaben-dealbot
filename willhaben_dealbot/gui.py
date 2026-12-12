@@ -214,9 +214,10 @@ class DealbotApp(ctk.CTk if ctk else object):
         logo_frame.pack(pady=(20, 2), padx=18, anchor="w")
         try:
             from PIL import Image
-            logo_img = ctk.CTkImage(light_image=Image.open(str(bundled_file("icon.ico"))),
-                                    size=(40, 40))
-            ctk.CTkLabel(logo_frame, text="", image=logo_img).pack(side="left", padx=(0, 10))
+            logo = Image.open(str(bundled_file("icon.ico")))
+            logo.load()
+            self._logo_img = ctk.CTkImage(light_image=logo, size=(40, 40))
+            ctk.CTkLabel(logo_frame, text="", image=self._logo_img).pack(side="left", padx=(0, 10))
         except Exception:
             pass
         ctk.CTkLabel(logo_frame, text="dealbot", font=ctk.CTkFont(size=26, weight="bold")
@@ -564,14 +565,19 @@ class DealbotApp(ctk.CTk if ctk else object):
         try:
             import pystray
             from PIL import Image
-            image = Image.open(str(ICON_PATH)) if ICON_PATH.is_file() else Image.new("RGB", (32, 32), (31, 111, 235))
+            if ICON_PATH.is_file():
+                image = Image.open(str(ICON_PATH))
+                image.load()
+            else:
+                image = Image.new("RGB", (32, 32), (31, 111, 235))
             menu = pystray.Menu(
-                pystray.MenuItem("Öffnen", lambda: self.after(0, self._show_from_tray), default=True),
-                pystray.MenuItem("Beenden", lambda: self.after(0, self._quit_from_tray)),
+                pystray.MenuItem("Öffnen", lambda: self.out_queue.put(("tray_open", None)), default=True),
+                pystray.MenuItem("Beenden", lambda: self.out_queue.put(("tray_quit", None))),
             )
             self.tray_icon = pystray.Icon("willhaben-dealbot", image, "willhaben-dealbot", menu)
-        except ImportError:
+        except Exception as exc:
             self.tray_icon = None
+            self._log(f"Systray nicht verfügbar ({exc}) - App läuft normal weiter.")
 
     def _show_from_tray(self):
         self.deiconify()
@@ -642,6 +648,10 @@ class DealbotApp(ctk.CTk if ctk else object):
             self.countdown = int(payload)
         elif kind == "ampel":
             self.ampel_label.configure(text=payload)
+        elif kind == "tray_open":
+            self._show_from_tray()
+        elif kind == "tray_quit":
+            self._quit_from_tray()
 
     def _tick_countdown(self):
         if self.thread and self.thread.is_alive() and self.countdown > 0:
