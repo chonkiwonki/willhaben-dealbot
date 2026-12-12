@@ -441,12 +441,13 @@ class DealbotApp(ctk.CTk if ctk else object):
         self.destroy()
 
     def on_close(self):
-        if self.tray_icon is not None:
+        monitoring_running = self.thread is not None and self.thread.is_alive()
+        if monitoring_running and self.tray_icon is not None:
             self.withdraw()
             if not self._tray_running:
                 self._tray_running = True
                 threading.Thread(target=self.tray_icon.run, daemon=True).start()
-            self._log("Fenster minimiert (Systray). Toasts laufen weiter.")
+            self._log("Monitoring läuft -> Fenster minimiert (Systray). Toasts laufen weiter.")
             return
         self._quit_from_tray()
 
