@@ -62,6 +62,7 @@ def test_program_dir_and_bundled_example_config():
     from willhaben_dealbot.config import bundled_file, program_dir, EXAMPLE_CONFIG
     import sys
     if not getattr(sys, "frozen", False):
-        assert program_dir().name == "willhaben-dealbot"
+        assert (program_dir() / "dealbot.py").is_file()
+        assert (program_dir() / "willhaben_dealbot").is_dir()
     assert EXAMPLE_CONFIG.is_file()
     assert bundled_file("config.example.ini").is_file()
