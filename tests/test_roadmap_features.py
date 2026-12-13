@@ -95,3 +95,12 @@ def test_calibration_hint_concrete_suggestion():
     assert "senken auf 25%" in monitor.calibration_hint(1, 10, threshold=35.0)
     assert "anheben auf 45%" in monitor.calibration_hint(9, 10, threshold=35.0)
     assert "passt" in monitor.calibration_hint(5, 10, threshold=35.0)
+
+
+def test_count_events_since_excludes_gone_by_default(conn, now):
+    db_module.record_event(conn, "1", "p1", "new", 100.0, None, now)
+    db_module.record_event(conn, "2", "p1", "price_drop", 90.0, 100.0, now)
+    db_module.record_event(conn, "3", "p1", "gone", None, None, now)
+    from datetime import timedelta
+    assert db_module.count_events_since(conn, now - timedelta(hours=1)) == 2  # gone zaehlt nicht
+    assert db_module.count_events_since(conn, now - timedelta(hours=1), kinds=None) == 3

@@ -1181,8 +1181,9 @@ class DealbotApp(ctk.CTk if ctk else object):
         self._log(f"config.ini gespeichert ({len(self.cfg.profiles)} Profile).")
 
     def _refresh_stats(self):
-        today = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
-        deals_today = db_module.count_events_since(self.conn, today)
+        from .notify import VIENNA
+        today = datetime.now(VIENNA).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
+        deals_today = db_module.count_events_since(self.conn, today)  # nur new/price_drop
         active = sum(1 for p in self.cfg.profiles if p.enabled)
         profile = self.stats_profile_var.get() if hasattr(self, "stats_profile_var") else ""
         trend = ""

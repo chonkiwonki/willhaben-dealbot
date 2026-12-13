@@ -226,10 +226,18 @@ def get_price_stat_history(conn: sqlite3.Connection, profile: str) -> list[sqlit
     ).fetchall()
 
 
-def count_events_since(conn: sqlite3.Connection, since: datetime) -> int:
-    row = conn.execute(
-        "SELECT COUNT(*) AS n FROM events WHERE created_at >= ?", (since.isoformat(),)
-    ).fetchone()
+def count_events_since(conn: sqlite3.Connection, since: datetime,
+                       kinds=("new", "price_drop")) -> int:
+    """Events seit Zeitpunkt; default nur echte Deals (new/price_drop), 'gone' zaehlt nicht."""
+    if kinds:
+        placeholders = ",".join("?" * len(kinds))
+        row = conn.execute(
+            f"SELECT COUNT(*) AS n FROM events WHERE created_at >= ? AND kind IN ({placeholders})",
+            (since.isoformat(), *kinds)).fetchone()
+    else:
+        row = conn.execute(
+            "SELECT COUNT(*) AS n FROM events WHERE created_at >= ?", (since.isoformat(),)
+        ).fetchone()
     return row["n"]
 
 
