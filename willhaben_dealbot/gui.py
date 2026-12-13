@@ -218,15 +218,13 @@ class DealbotApp(ctk.CTk if ctk else object):
                                        font=ctk.CTkFont(size=14, weight="bold"),
                                        command=self.toggle_monitoring)
         self.start_btn.grid(row=0, column=0, sticky="w", padx=(0, 14), pady=13)  # vertikal zentriert in 64px-Zeile
-        status_box = ctk.CTkFrame(header, fg_color="transparent")
-        status_box.grid(row=0, column=1, sticky="nsew")  # fuellt die Zeile -> Labels zentriert auf Button-Hoehe
-        self.status_label = ctk.CTkLabel(status_box, text="● gestoppt",
+        self.status_label = ctk.CTkLabel(header, text="● gestoppt",
                                          font=ctk.CTkFont(size=16, weight="bold"),
                                          text_color="#ff5f57")
-        self.status_label.place(relx=0.5, rely=0.42, anchor="center")  # exakt auf Button-Höhe
-        self.next_label = ctk.CTkLabel(status_box, text="", font=ctk.CTkFont(size=11),
+        self.status_label.place(x=150, rely=0.5, anchor="w")  # direkt neben Start, gleiche Höhe
+        self.next_label = ctk.CTkLabel(header, text="", font=ctk.CTkFont(size=11),
                                        text_color="#999999")
-        self.next_label.place(relx=0.5, rely=0.42, y=20, anchor="center")
+        self.next_label.place(x=150, rely=0.5, y=22, anchor="w")
         ctk.CTkButton(header, text="↺ Reset", width=90, height=38, corner_radius=10,
                       fg_color="transparent", hover_color="#3a3a3a",
                       text_color="#ff5f57", font=ctk.CTkFont(size=13),
@@ -376,7 +374,7 @@ class DealbotApp(ctk.CTk if ctk else object):
         filter_bar = ctk.CTkFrame(self.tab_deals, fg_color="transparent")
         filter_bar.grid(row=0, column=0, sticky="ew", padx=8, pady=(8, 0))
         filter_bar2 = ctk.CTkFrame(self.tab_deals, fg_color="transparent")
-        filter_bar2.grid(row=1, column=0, sticky="ew", padx=8, pady=(0, 0))  # eigene zweite Zeile
+        filter_bar2.grid(row=1, column=0, sticky="ew", padx=8, pady=(2, 0))  # kleiner Abstand zur ersten Zeile
         ctk.CTkLabel(filter_bar, text="Filter:", font=self.base_font).pack(side="left", padx=(0, 12))
         profile_names = ["Alle"] + [p.name for p in self.cfg.profiles]
         self.filter_profile_var = ctk.StringVar(value="Alle")
