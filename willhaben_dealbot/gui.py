@@ -257,7 +257,7 @@ class DealbotApp(ctk.CTk if ctk else object):
     def _build_settings_tab(self):
         self.tab_settings.grid_columnconfigure(0, weight=1)
         self.tab_settings.grid_rowconfigure(0, weight=1)
-        ctk.CTkLabel(scroll, text="Einstellungen & Diagnose",
+        ctk.CTkLabel(self.tab_settings, text="Einstellungen & Diagnose",
                      font=ctk.CTkFont(size=16, weight="bold")).grid(row=0, column=0, sticky="w", padx=14, pady=(14, 10))
         scroll = ctk.CTkScrollableFrame(self.tab_settings)
         scroll.grid(row=1, column=0, sticky="nsew", padx=6, pady=(0, 6))
