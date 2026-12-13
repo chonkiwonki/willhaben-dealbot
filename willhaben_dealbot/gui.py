@@ -255,36 +255,40 @@ class DealbotApp(ctk.CTk if ctk else object):
         self.ampel_label.pack(side="left", padx=14)
 
     def _build_settings_tab(self):
-        ctk.CTkLabel(self.tab_settings, text="Einstellungen & Diagnose",
-                     font=ctk.CTkFont(size=16, weight="bold")).pack(anchor="w", padx=14, pady=(14, 10))
+        self.tab_settings.grid_columnconfigure(0, weight=1)
+        self.tab_settings.grid_rowconfigure(0, weight=1)
+        ctk.CTkLabel(scroll, text="Einstellungen & Diagnose",
+                     font=ctk.CTkFont(size=16, weight="bold")).grid(row=0, column=0, sticky="w", padx=14, pady=(14, 10))
+        scroll = ctk.CTkScrollableFrame(self.tab_settings)
+        scroll.grid(row=1, column=0, sticky="nsew", padx=6, pady=(0, 6))
         self.notify_var = ctk.BooleanVar(value=self.cfg.notify_enabled)
-        ctk.CTkCheckBox(self.tab_settings, text="\U0001f514 Toast/ntfy-Benachrichtigungen bei Deals (Liste zeigt alle Deals sowieso)",
+        ctk.CTkCheckBox(scroll, text="\U0001f514 Toast/ntfy-Benachrichtigungen bei Deals (Liste zeigt alle Deals sowieso)",
                         variable=self.notify_var, command=self._save_settings,
                         font=self.base_font).pack(anchor="w", padx=16, pady=6)
         self.scam_var = ctk.BooleanVar(value=self.cfg.scam_check_enabled)
-        ctk.CTkCheckBox(self.tab_settings, text="⚠️ Scam-/Risiko-Warnung bei Anzeigen (Preis weit unter Median, Rotflaggen)",
+        ctk.CTkCheckBox(scroll, text="⚠️ Scam-/Risiko-Warnung bei Anzeigen (Preis weit unter Median, Rotflaggen)",
                         variable=self.scam_var, command=self._save_settings,
                         font=self.base_font).pack(anchor="w", padx=16, pady=6)
         self.sound_var = ctk.BooleanVar(value=self.cfg.sound_enabled)
-        ctk.CTkCheckBox(self.tab_settings, text="🔊 Akustik-Alert bei Deals (Windows-Systemsound)",
+        ctk.CTkCheckBox(scroll, text="🔊 Akustik-Alert bei Deals (Windows-Systemsound)",
                         variable=self.sound_var, command=self._save_settings,
                         font=self.base_font).pack(anchor="w", padx=16, pady=6)
-        ctk.CTkLabel(self.tab_settings, text="Lautstärke über die Windows-Lautstärke.",
+        ctk.CTkLabel(scroll, text="Lautstärke über die Windows-Lautstärke.",
                      font=ctk.CTkFont(size=11), text_color="#888888").pack(anchor="w", padx=16)
-        ctk.CTkFrame(self.tab_settings, height=1, fg_color="#333333").pack(fill="x", padx=14, pady=14)
-        ctk.CTkLabel(self.tab_settings, text="ntfy.sh Topic (Push aufs Handy, leer = aus):",
+        ctk.CTkFrame(scroll, height=1, fg_color="#333333").pack(fill="x", padx=14, pady=14)
+        ctk.CTkLabel(scroll, text="ntfy.sh Topic (Push aufs Handy, leer = aus):",
                      font=self.base_font).pack(anchor="w", padx=16)
-        self.ntfy_entry = ctk.CTkEntry(self.tab_settings, width=320, height=30, corner_radius=6,
+        self.ntfy_entry = ctk.CTkEntry(scroll, width=320, height=30, corner_radius=6,
                                        placeholder_text="z. B. willhaben-dana-x7k2p")
         self.ntfy_entry.insert(0, self.cfg.ntfy_topic)
         self.ntfy_entry.pack(anchor="w", padx=16, pady=(2, 4))
-        ctk.CTkButton(self.tab_settings, text="Topic speichern", height=30, corner_radius=8,
+        ctk.CTkButton(scroll, text="Topic speichern", height=30, corner_radius=8,
                       command=self._save_settings).pack(anchor="w", padx=16, pady=(0, 10))
-        ctk.CTkFrame(self.tab_settings, height=1, fg_color="#333333").pack(fill="x", padx=14, pady=14)
-        ctk.CTkFrame(self.tab_settings, height=1, fg_color="#333333").pack(fill="x", padx=14, pady=14)
-        ctk.CTkLabel(self.tab_settings, text="Netto-Gewinn-Alarm (Ranking in EUR statt %):",
+        ctk.CTkFrame(scroll, height=1, fg_color="#333333").pack(fill="x", padx=14, pady=14)
+        ctk.CTkFrame(scroll, height=1, fg_color="#333333").pack(fill="x", padx=14, pady=14)
+        ctk.CTkLabel(scroll, text="Netto-Gewinn-Alarm (Ranking in EUR statt %):",
                      font=ctk.CTkFont(size=13, weight="bold")).pack(anchor="w", padx=14)
-        profit_row = ctk.CTkFrame(self.tab_settings, fg_color="transparent")
+        profit_row = ctk.CTkFrame(scroll, fg_color="transparent")
         profit_row.pack(anchor="w", padx=16, pady=8)
         self.profit_entries = {}
         for label, key in [("Verhandlungsrabatt beim Wiederverkauf (%):", "resale_negotiation_discount_percent"),
@@ -297,12 +301,12 @@ class DealbotApp(ctk.CTk if ctk else object):
         self.profit_entries["resale_negotiation_discount_percent"].insert(0, str(self.cfg.resale_negotiation_discount_percent))
         self.profit_entries["travel_flat_cost_eur"].insert(0, str(self.cfg.travel_flat_cost_eur))
         self.profit_entries["min_expected_profit_eur"].insert(0, str(self.cfg.min_expected_profit_eur))
-        ctk.CTkButton(self.tab_settings, text="Gewinn-Einstellungen speichern", height=30, corner_radius=8,
+        ctk.CTkButton(scroll, text="Gewinn-Einstellungen speichern", height=30, corner_radius=8,
                       command=self._save_settings).pack(anchor="w", padx=16, pady=(0, 10))
-        ctk.CTkFrame(self.tab_settings, height=1, fg_color="#333333").pack(fill="x", padx=14, pady=14)
-        ctk.CTkLabel(self.tab_settings, text="Globale Filter (gelten fuer alle Profile, ab naechstem Scan):",
+        ctk.CTkFrame(scroll, height=1, fg_color="#333333").pack(fill="x", padx=14, pady=14)
+        ctk.CTkLabel(scroll, text="Globale Filter (gelten fuer alle Profile, ab naechstem Scan):",
                      font=ctk.CTkFont(size=13, weight="bold")).pack(anchor="w", padx=14)
-        filter_row = ctk.CTkFrame(self.tab_settings, fg_color="transparent")
+        filter_row = ctk.CTkFrame(scroll, fg_color="transparent")
         filter_row.pack(anchor="w", padx=16, pady=8)
         ctk.CTkLabel(filter_row, text="Bundesland:", font=self.base_font).pack(side="left", padx=(0, 6))
         self.filter_bl_var = ctk.StringVar(value=self.cfg.filter_bundesland or "Alle")
@@ -312,10 +316,10 @@ class DealbotApp(ctk.CTk if ctk else object):
         self.filter_pay_var = ctk.StringVar(value=self.cfg.filter_paylivery or "egal")
         ctk.CTkOptionMenu(filter_row, values=PAYLIVERY_MODES, variable=self.filter_pay_var,
                           command=lambda _: self._save_settings()).pack(side="left", padx=4)
-        ctk.CTkFrame(self.tab_settings, height=1, fg_color="#333333").pack(fill="x", padx=14, pady=14)
-        ctk.CTkLabel(self.tab_settings, text="Benachrichtigungen testen",
+        ctk.CTkFrame(scroll, height=1, fg_color="#333333").pack(fill="x", padx=14, pady=14)
+        ctk.CTkLabel(scroll, text="Benachrichtigungen testen",
                      font=ctk.CTkFont(size=13, weight="bold")).pack(anchor="w", padx=14)
-        btns = ctk.CTkFrame(self.tab_settings, fg_color="transparent")
+        btns = ctk.CTkFrame(scroll, fg_color="transparent")
         btns.pack(anchor="w", padx=14, pady=8)
         ctk.CTkButton(btns, text="🪟 Toast-Test", height=36, corner_radius=10,
                       command=lambda: self._test_channel(self.toast, "Windows-Toast")).pack(side="left", padx=4)
@@ -323,9 +327,9 @@ class DealbotApp(ctk.CTk if ctk else object):
                       command=lambda: self._test_channel(self.ntfy, "ntfy")).pack(side="left", padx=4)
         ctk.CTkButton(btns, text="📋 Diagnose kopieren (letzte 100 Log-Zeilen)", height=36,
                       corner_radius=10, command=self.copy_diagnosis).pack(side="left", padx=4)
-        ctk.CTkFrame(self.tab_settings, height=1, fg_color="#333333").pack(fill="x", padx=14, pady=14)
-        ctk.CTkLabel(self.tab_settings, text="Darstellung & Daten", font=ctk.CTkFont(size=13, weight="bold")).pack(anchor="w", padx=14)
-        theme_row = ctk.CTkFrame(self.tab_settings, fg_color="transparent")
+        ctk.CTkFrame(scroll, height=1, fg_color="#333333").pack(fill="x", padx=14, pady=14)
+        ctk.CTkLabel(scroll, text="Darstellung & Daten", font=ctk.CTkFont(size=13, weight="bold")).pack(anchor="w", padx=14)
+        theme_row = ctk.CTkFrame(scroll, fg_color="transparent")
         theme_row.pack(anchor="w", padx=16, pady=8)
         ctk.CTkLabel(theme_row, text="Theme:", font=self.base_font).pack(side="left", padx=(0, 6))
         self.theme_var = ctk.StringVar(value="dunkel")
@@ -396,7 +400,7 @@ class DealbotApp(ctk.CTk if ctk else object):
         self.only_deals_var = ctk.BooleanVar(value=False)
         ctk.CTkCheckBox(filter_bar, text="Nur Deals", variable=self.only_deals_var,
                         command=self._render_deals, font=self.base_font).pack(side="right", padx=8)
-        self._build_column_menu(filter_bar)
+
 
         table_frame = ctk.CTkFrame(self.tab_deals, corner_radius=10)
         table_frame.grid(row=1, column=0, sticky="nsew", padx=8, pady=4)
@@ -419,6 +423,7 @@ class DealbotApp(ctk.CTk if ctk else object):
         self.deal_tree.tag_configure("profit", foreground="#30d158")
         self.deal_tree.tag_configure("risk", foreground="#ff5f57")
         self.deal_tree.tag_configure("gone", foreground="#777777")
+        self._build_column_menu(filter_bar)  # erst nach deal_tree-Erzeugung
         self.deal_tree.bind("<Double-1>", self._open_selected_ad)
         self.deal_tree.bind("<Button-3>", self._on_row_rightclick)
         self.deal_urls = {}
@@ -735,7 +740,7 @@ class DealbotApp(ctk.CTk if ctk else object):
         self.profile_list.heading("keywords", text="Suchbegriff")
         self.profile_list.heading("enabled", text="Aktiv")
         self.profile_list.column("name", width=120)
-        self.profile_list.column("keywords", width=220, stretch=True)
+        self.profile_list.column("keywords", width=180, stretch=True)
         self.profile_list.column("enabled", width=60)
         self.profile_list.pack(fill="both", expand=True, padx=5, pady=5)
         self.profile_list.bind("<<TreeviewSelect>>", self._load_selected_profile)
@@ -755,7 +760,7 @@ class DealbotApp(ctk.CTk if ctk else object):
                   ("Deal-Schwelle (%)", "deal_threshold_percent")]
         for label, key in fields:
             ctk.CTkLabel(right, text=label, font=self.base_font).pack(anchor="w", padx=10, pady=(8, 0))
-            entry = ctk.CTkEntry(right, width=440, height=30, corner_radius=6)
+            entry = ctk.CTkEntry(right, width=360, height=30, corner_radius=6)
             entry.pack(padx=10)
             self.form[key] = entry
         self.enabled_var = ctk.BooleanVar(value=True)
