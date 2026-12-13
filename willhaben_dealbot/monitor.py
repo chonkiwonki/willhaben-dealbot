@@ -240,16 +240,29 @@ def warmup_profile(conn, profile, now: datetime, paged_fn, progress_cb=None,
     return median, ads
 
 
-def calibration_hint(real_deals: int, total_feedback: int) -> str:
+def median_trend(conn, profile_name: str, now: datetime) -> tuple[float | None, float | None]:
+    """(Median letzte 7 Tage, Median letzte 30 Tage) aus price_stats-History."""
+    import statistics
+    def _median(days):
+        cutoff = (now - timedelta(days=days)).isoformat()
+        rows = conn.execute(
+            "SELECT median FROM price_stats WHERE profile = ? AND median IS NOT NULL"
+            " AND updated_at >= ? ORDER BY updated_at ASC", (profile_name, cutoff)).fetchall()
+        vals = [r["median"] for r in rows]
+        return statistics.median(vals) if vals else None
+    return _median(7), _median(30)
+
+
+def calibration_hint(real_deals: int, total_feedback: int, threshold: float = 35.0) -> str:
     """Hinweis zur Schwellen-Kalibrierung anhand der Feedback-Quote (nur Anzeige)."""
     if total_feedback < 4:
         return "noch zu wenig Feedback"
     quote = real_deals / total_feedback
     if quote < 0.25:
-        return "⚠️ Schwelle senken - du bekommst evtl. zu wenig echte Deals"
+        return f"⚠️ Schwelle {threshold:.0f}% evtl. senken auf {max(5, threshold - 10):.0f}% - zu wenig echte Deals"
     if quote > 0.75:
-        return "⚠️ Schwelle anheben - du verpasst wohl Deals"
-    return "✅ Schwelle passt"
+        return f"⚠️ Schwelle {threshold:.0f}% evtl. anheben auf {min(90, threshold + 10):.0f}% - du verpasst Deals"
+    return f"✅ Schwelle {threshold:.0f}% passt"
 
 
 def recompute_price_stats(conn, now: datetime) -> dict[str, tuple[float | None, float | None]]:
@@ -343,6 +356,25 @@ def expected_net_profit(price: float | None, median: float | None, cfg) -> float
     return median * (1.0 - disc) - price - travel
 
 
+GONE_AFTER_HOURS = 24  # Anzeige gilt als "nicht mehr verfügbar", wenn X Stunden nicht mehr gesehen
+
+
+def detect_gone_ads(conn, profile, current_ads: list[Ad], now: datetime,
+                    gone_after_hours: int = GONE_AFTER_HOURS) -> int:
+    """Anzeigen, die frueher gesehen, jetzt aber nicht mehr in den Ergebnissen sind,
+    bekommen einmalig ein 'gone'-Event (nicht mehr verfügbar)."""
+    current_ids = {a.ad_id for a in current_ads}
+    cutoff = (now - timedelta(hours=gone_after_hours)).isoformat()
+    rows = conn.execute(
+        "SELECT ad_id FROM ads WHERE profile = ? AND last_seen < ?", (profile.name, cutoff)).fetchall()
+    count = 0
+    for r in rows:
+        if r["ad_id"] not in current_ids:
+            if db_module.record_gone_once(conn, r["ad_id"], profile.name, now):
+                count += 1
+    return count
+
+
 def run_once(cfg, conn, search_fn, notifier=None, now: datetime | None = None,
              between_profiles=None, warnings: list | None = None,
              progress_cb=None, paged_search_fn=None) -> dict[str, list[Hit]]:
@@ -428,6 +460,7 @@ def run_once(cfg, conn, search_fn, notifier=None, now: datetime | None = None,
         suppressed = len(relevant) - min(len(relevant), MAX_ALERTS_PER_RUN)
         if suppressed > 0 and warnings is not None:
             warnings.append(f"Profil {profile.name}: {suppressed} weitere Deals dieser Runde nicht gemeldet (Limit {MAX_ALERTS_PER_RUN})")
+        detect_gone_ads(conn, profile, ads, now)
         mark_run(conn, profile.name, now)
     maybe_cleanup(conn, now)
     if warmups and notifier is not None:

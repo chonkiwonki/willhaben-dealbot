@@ -348,3 +348,42 @@ def portfolio_summary(conn: sqlite3.Connection) -> dict:
         "avg_hold_days": (sum(holds) / len(holds)) if holds else None,
         "top_profiles": sorted(per_profile.items(), key=lambda kv: kv[1], reverse=True)[:3],
     }
+
+
+def price_history(conn: sqlite3.Connection, ad_id: str) -> list[dict]:
+    """Preisverlauf einer Anzeige aus events (new/price_drop) + aktuellem ads.price."""
+    rows = conn.execute(
+        "SELECT kind, price, old_price, created_at FROM events WHERE ad_id = ?"
+        " AND kind IN ('new','price_drop') ORDER BY created_at ASC", (ad_id,)).fetchall()
+    ad = get_ad(conn, ad_id)
+    out = [{"kind": r["kind"], "price": r["price"], "old_price": r["old_price"],
+            "at": r["created_at"]} for r in rows]
+    if ad is not None and ad["price"] is not None:
+        out.append({"kind": "aktuell", "price": ad["price"], "old_price": ad["last_price"],
+                    "at": ad["last_seen"]})
+    return out
+
+
+def record_gone_once(conn: sqlite3.Connection, ad_id: str, profile: str, now: datetime) -> bool:
+    """Event 'gone' genau einmal pro Anzeige (wenn sie laenger nicht mehr gesehen wurde)."""
+    recent = conn.execute(
+        "SELECT 1 FROM events WHERE ad_id = ? AND kind = 'gone'"
+        " AND created_at >= ?", (ad_id, (now - timedelta(days=7)).isoformat())).fetchone()
+    if recent:
+        return False
+    conn.execute(
+        "INSERT INTO events (ad_id, profile, kind, price, old_price, created_at) VALUES (?, ?, 'gone', NULL, NULL, ?)",
+        (ad_id, profile, now.isoformat()))
+    conn.commit()
+    return True
+
+
+def median_by_bundesland(conn: sqlite3.Connection, profile: str, bundesland: str,
+                         limit: int = 300) -> float | None:
+    rows = conn.execute(
+        "SELECT price FROM ads WHERE profile = ? AND price IS NOT NULL AND price > 0"
+        " AND LOWER(COALESCE(bundesland,'')) = ? ORDER BY last_seen DESC LIMIT ?",
+        (profile, bundesland.lower(), limit)).fetchall()
+    prices = [r["price"] for r in rows]
+    import statistics
+    return statistics.median(prices) if prices else None

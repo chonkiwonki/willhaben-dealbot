@@ -11,9 +11,9 @@ from . import db as db_module
 from .api import search_ads, search_ads_paged
 from .config import (BUNDESLAENDER, PAYLIVERY_MODES, PROGRAM_DIR, Config, SearchProfile,
                      bundled_file, load_config, resolve_data_dir, save_config,
-                     seed_config_from_example)
+                     seed_config_from_example, validate_config)
 from .cli import setup_logging
-from .monitor import calibration_hint, run_once
+from .monitor import calibration_hint, median_trend, run_once
 from .notify import (ICON_PATH, AcousticAlert, MultiNotifier, NtfyNotifier,
                      WindowsToastNotifier, flash_window, vienna_now)
 from .selftest import ampel, run_selftest
@@ -29,9 +29,16 @@ LOG_MAX_LINES = 200
 DEFAULT_CONFIG = PROGRAM_DIR / "config.ini"
 
 
-def deal_row_visible(row: dict, min_score: float | None, profile_filter: str, search: str) -> bool:
+def deal_row_visible(row: dict, min_score: float | None, profile_filter: str, search: str,
+                     only_deals: bool = False, min_profit: float = 30.0) -> bool:
     """Sichtbarkeit einer Deal-Zeile. min_score=None (leeres Feld) = ALLE Scores zeigen,
     auch negative (ueber Median) - sonst waeren gefundene Items unsichtbar."""
+    if row.get("gone"):
+        return True  # "nicht mehr verfügbar" immer anzeigen (grau), nie filtern
+    if only_deals:
+        is_deal = (row["score_val"] is not None and row["score_val"] >= 30) or                   (row["gewinn_val"] is not None and row["gewinn_val"] >= min_profit)
+        if not is_deal:
+            return False
     if profile_filter != "Alle" and row["profil"] != profile_filter:
         return False
     if min_score is not None and row["score_val"] is not None and row["score_val"] < min_score:
@@ -154,6 +161,14 @@ class DealbotApp(ctk.CTk if ctk else object):
         self.notifier = MultiNotifier(notifiers) if (notifiers and self.cfg.notify_enabled) else None
         self.acoustic = AcousticAlert(enabled=self.cfg.sound_enabled, volume=self.cfg.sound_volume)
         self._build_widgets()
+        self._bind_shortcuts()
+        self._restore_geometry()
+        theme = db_module.get_state(self.conn, "theme") if hasattr(self, "conn") else None
+        if theme in ("dunkel", "hell"):
+            self.theme_var.set(theme)
+            ctk.set_appearance_mode("dark" if theme == "dunkel" else "light")
+        for problem in validate_config(self.cfg):
+            self._log(f"⚠️ Config: {problem}")
         self._load_recent_deals()
         self._poll_queue()
         self._tick_countdown()
@@ -308,6 +323,16 @@ class DealbotApp(ctk.CTk if ctk else object):
                       command=lambda: self._test_channel(self.ntfy, "ntfy")).pack(side="left", padx=4)
         ctk.CTkButton(btns, text="📋 Diagnose kopieren (letzte 100 Log-Zeilen)", height=36,
                       corner_radius=10, command=self.copy_diagnosis).pack(side="left", padx=4)
+        ctk.CTkFrame(self.tab_settings, height=1, fg_color="#333333").pack(fill="x", padx=14, pady=14)
+        ctk.CTkLabel(self.tab_settings, text="Darstellung & Daten", font=ctk.CTkFont(size=13, weight="bold")).pack(anchor="w", padx=14)
+        theme_row = ctk.CTkFrame(self.tab_settings, fg_color="transparent")
+        theme_row.pack(anchor="w", padx=16, pady=8)
+        ctk.CTkLabel(theme_row, text="Theme:", font=self.base_font).pack(side="left", padx=(0, 6))
+        self.theme_var = ctk.StringVar(value="dunkel")
+        ctk.CTkOptionMenu(theme_row, values=["dunkel", "hell"], variable=self.theme_var,
+                          command=self._switch_theme).pack(side="left", padx=4)
+        ctk.CTkButton(theme_row, text="💾 DB-Backup speichern", height=30, corner_radius=8,
+                      command=self.backup_database).pack(side="left", padx=12)
 
     def _show_tab(self, key):
         frames = {"deals": self.tab_deals, "profiles": self.tab_profiles,
@@ -368,6 +393,10 @@ class DealbotApp(ctk.CTk if ctk else object):
         self.active_filter_label.pack(side="right", padx=8)
         ctk.CTkButton(filter_bar, text="Filter", height=28, width=60, corner_radius=8,
                       command=lambda: self._show_tab("settings")).pack(side="right", padx=4)
+        self.only_deals_var = ctk.BooleanVar(value=False)
+        ctk.CTkCheckBox(filter_bar, text="Nur Deals", variable=self.only_deals_var,
+                        command=self._render_deals, font=self.base_font).pack(side="right", padx=8)
+        self._build_column_menu(filter_bar)
 
         table_frame = ctk.CTkFrame(self.tab_deals, corner_radius=10)
         table_frame.grid(row=1, column=0, sticky="nsew", padx=8, pady=4)
@@ -379,6 +408,8 @@ class DealbotApp(ctk.CTk if ctk else object):
                                  ("preis", "Preis", 75), ("score", "Score", 55), ("gewinn", "EUR-Gewinn", 95),
                                  ("risiko", "Risiko", 55), ("fb", "Notes", 60)]:
             self.deal_tree.heading(col, text=text, command=lambda c=col: self._sort_deals(c))
+            self._deal_col_widths = getattr(self, "_deal_col_widths", {})
+            self._deal_col_widths[col] = width
             self.deal_tree.column(col, width=width, anchor="w",
                                   stretch=(col == "titel"))  # Titel dehnt sich proportional
         scrollbar = ttk.Scrollbar(table_frame, orient="vertical", command=self.deal_tree.yview)
@@ -387,6 +418,7 @@ class DealbotApp(ctk.CTk if ctk else object):
         scrollbar.grid(row=0, column=1, sticky="ns", pady=6, padx=(0, 6))
         self.deal_tree.tag_configure("profit", foreground="#30d158")
         self.deal_tree.tag_configure("risk", foreground="#ff5f57")
+        self.deal_tree.tag_configure("gone", foreground="#777777")
         self.deal_tree.bind("<Double-1>", self._open_selected_ad)
         self.deal_tree.bind("<Button-3>", self._on_row_rightclick)
         self.deal_urls = {}
@@ -410,7 +442,7 @@ class DealbotApp(ctk.CTk if ctk else object):
         rows = self.conn.execute(
             "SELECT e.ad_id, e.profile, e.kind, e.price, e.old_price, e.created_at, a.title,"
             " a.bundesland, a.paylivery FROM events e LEFT JOIN ads a ON a.ad_id = e.ad_id"
-            " WHERE e.kind IN ('new','price_drop') ORDER BY e.created_at DESC LIMIT ?", (limit,)).fetchall()
+            " WHERE e.kind IN ('new','price_drop','gone') ORDER BY e.created_at DESC LIMIT ?", (limit,)).fetchall()
         for r in reversed(rows):
             try:
                 ts = datetime.fromisoformat(r["created_at"])
@@ -418,13 +450,15 @@ class DealbotApp(ctk.CTk if ctk else object):
             except (ValueError, TypeError):
                 zeit = ""
             price = r["price"]
+            gone = r["kind"] == "gone"
             self._deal_rows.append({
+                "gone": gone,
                 "zeit": zeit, "titel": r["title"] or f"Anzeige {r['ad_id']}", "profil": r["profile"],
                 "preis": f"{price:.2f} €" if price is not None else "k. A.",
                 "preis_val": price if price is not None else -1,
                 "score": "-", "score_val": None, "fb": "",
                 "gewinn": "-", "gewinn_val": None,
-                "risiko": 0, "risiko_txt": "",
+                "risiko": 0, "risiko_txt": "⚠ weg" if gone else "",
                 "bundesland": r["bundesland"] or "", "paylivery": "✓" if r["paylivery"] else "",
                 "paylivery_val": bool(r["paylivery"]),
                 "url": f"https://www.willhaben.at/iad/{r['ad_id']}", "ad_id": r["ad_id"],
@@ -452,7 +486,9 @@ class DealbotApp(ctk.CTk if ctk else object):
         profile_filter = self.filter_profile_var.get()
         search = self.filter_search_entry.get().strip().lower()
         rows = [r for r in self._deal_rows
-                if deal_row_visible(r, min_score, profile_filter, search)]
+                if deal_row_visible(r, min_score, profile_filter, search,
+                                    only_deals=bool(self.only_deals_var.get()),
+                                    min_profit=self.cfg.min_expected_profit_eur)]
         key_fn = {
             "zeit": lambda r: r["zeit"], "titel": lambda r: r["titel"],
             "profil": lambda r: r["profil"], "preis": lambda r: r["preis_val"],
@@ -468,11 +504,63 @@ class DealbotApp(ctk.CTk if ctk else object):
                 tags.append("profit")
             if r["risiko"] >= 2:
                 tags.append("risk")
+            if r.get("gone"):
+                tags.append("gone")
             iid = self.deal_tree.insert("", "end", values=(r["zeit"], r["titel"], r["profil"],
                                                            r["preis"], r["score"], r["gewinn"], r["risiko_txt"], r["fb"]),
                                         tags=tuple(tags))  # leeres Tupel ist ok, None wuerde werfen
             self.deal_urls[iid] = r["url"]
             r["iid"] = iid
+
+    def _build_column_menu(self, parent):
+        import tkinter as tk
+        self._col_vars = {}
+        btn = ctk.CTkButton(parent, text="Spalten ▾", height=28, width=80, corner_radius=8)
+        btn.pack(side="right", padx=4)
+        menu = tk.Menu(self, tearoff=0)
+        for col in self.deal_tree["columns"]:
+            if col == "titel":
+                continue
+            var = tk.BooleanVar(value=True)
+            self._col_vars[col] = var
+            menu.add_checkbutton(label=col, variable=var,
+                                 command=lambda c=col, v=var: self._toggle_column(c, v))
+        btn.configure(command=lambda: menu.tk_popup(btn.winfo_rootx(), btn.winfo_rooty() + btn.winfo_height()))
+
+    def _toggle_column(self, col, var):
+        if var.get():
+            self.deal_tree.column(col, width=self._deal_col_widths.get(col, 80), stretch=False)
+        else:
+            self.deal_tree.column(col, width=0, stretch=False)
+
+    def _show_price_history(self, row):
+        import tkinter.messagebox as mb
+        from . import db as dbm
+        hist = dbm.price_history(self.conn, row["ad_id"])
+        if not hist:
+            mb.showinfo("Preisverlauf", "Keine Verlaufsdaten vorhanden.", parent=self)
+            return
+        lines = []
+        for h in hist:
+            ts = h["at"][:16].replace("T", " ") if h["at"] else "?"
+            old = f" (vorher {h['old_price']:.2f} EUR)" if h.get("old_price") else ""
+            price = f"{h['price']:.2f} EUR" if h["price"] is not None else "k. A."
+            lines.append(f"{ts}  {h['kind']}: {price}{old}")
+        mb.showinfo(f"Preisverlauf - {row['titel'][:60]}", "\n".join(lines), parent=self)
+
+    def backup_database(self):
+        import shutil
+        from tkinter import filedialog
+        src = self._resolve_db_path()
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        path = filedialog.asksaveasfilename(
+            parent=self, initialdir=str(Path.home() / "Downloads"),
+            initialfile=f"dealbot-backup-{stamp}.db", defaultextension=".db",
+            filetypes=[("SQLite-DB", "*.db")])
+        if not path:
+            return
+        shutil.copy2(src, path)
+        self._log(f"DB-Backup gespeichert: {path}")
 
     def _on_row_rightclick(self, event):
         iid = self.deal_tree.identify_row(event.y)
@@ -489,6 +577,7 @@ class DealbotApp(ctk.CTk if ctk else object):
         menu.add_command(label="💰 Gekauft ...", command=lambda: self._mark_feedback(row, "gekauft", self._ask_buy_price()))
         menu.add_command(label="💵 Verkauft (Preis, Datum) ...", command=lambda: self._mark_sold(row))
         menu.add_command(label="📦 Eingestellt (Datum) ...", command=lambda: self._mark_listed(row))
+        menu.add_command(label="📈 Preisverlauf", command=lambda: self._show_price_history(row))
         menu.tk_popup(event.x_root, event.y_root)
 
     def _ask_buy_price(self):
@@ -695,6 +784,26 @@ class DealbotApp(ctk.CTk if ctk else object):
         self.chart_canvas.pack(fill="both", expand=True, padx=5, pady=5)
         self.after(300, self._refresh_stats)
 
+    def _bind_shortcuts(self):
+        self.bind("<F5>", lambda _e: self._refresh_stats())
+        self.bind("<Control-f>", lambda _e: self.filter_search_entry.focus_set())
+        self.bind("<Control-s>", lambda _e: self._save_profiles())
+
+    def _restore_geometry(self):
+        geo = db_module.get_state(self.conn, "window_geometry")
+        if geo and "x" in geo:
+            try:
+                self.geometry(geo)
+            except Exception:
+                pass
+
+    def _save_geometry(self):
+        try:
+            db_module.set_state(self.conn, "window_geometry", self.winfo_geometry())
+            self.conn.commit()
+        except Exception:
+            pass
+
     def _resolve_db_path(self) -> str:
         path = Path(self.cfg.db_path)
         if not path.is_absolute():
@@ -752,6 +861,15 @@ class DealbotApp(ctk.CTk if ctk else object):
         except Exception as exc:
             self._log(f"config.ini konnte nicht gespeichert werden: {exc}")
         self._log("↺ Vollständiger Reset durchgeführt (DB geleert, Filter/Notifications zurückgesetzt).")
+
+    def _switch_theme(self, mode):
+        ctk.set_appearance_mode("dark" if mode == "dunkel" else "light")
+        try:
+            self.conn  # state-Tabelle fuer Persistenz
+            db_module.set_state(self.conn, "theme", mode)
+            self.conn.commit()
+        except Exception:
+            pass
 
     def _test_channel(self, channel, name):
         if channel is None:
@@ -851,6 +969,7 @@ class DealbotApp(ctk.CTk if ctk else object):
         self.destroy()
 
     def on_close(self):
+        self._save_geometry()
         monitoring_running = self.thread is not None and self.thread.is_alive()
         if monitoring_running and self.tray_icon is not None:
             self.withdraw()
@@ -946,6 +1065,7 @@ class DealbotApp(ctk.CTk if ctk else object):
             "score": score, "score_val": hit.deal_score, "fb": "",
             "gewinn": f"+{hit.expected_profit:.0f} \u20ac" if getattr(hit, "expected_profit", None) is not None else "-",
             "gewinn_val": getattr(hit, "expected_profit", None),
+            "gone": False,
             "risiko": getattr(hit, "risk_score", 0),
             "risiko_txt": f"⚠️{getattr(hit, 'risk_score', 0)}" if getattr(hit, "risk_score", 0) >= 2 else
                           (f"⚠{getattr(hit, 'risk_score', 0)}" if getattr(hit, "risk_score", 0) == 1 else ""),
@@ -1058,8 +1178,24 @@ class DealbotApp(ctk.CTk if ctk else object):
         today = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
         deals_today = db_module.count_events_since(self.conn, today)
         active = sum(1 for p in self.cfg.profiles if p.enabled)
+        profile = self.stats_profile_var.get() if hasattr(self, "stats_profile_var") else ""
+        trend = ""
+        if profile and profile != "-":
+            m7, m30 = median_trend(self.conn, profile, db_module.utcnow())
+            if m7 is not None and m30 is not None and m30 > 0:
+                delta = (m7 - m30) / m30 * 100
+                trend = f"   |   Trend 7d: {'▲ +' if delta > 2 else ('▼ ' if delta < -2 else '→ ')}" \
+                        f"{delta:+.0f}%"
+        bl_median = ""
+        bl = (self.cfg.filter_bundesland or "").strip()
+        if bl and bl != "Alle" and profile and profile != "-":
+            from . import db as dbm
+            mb = dbm.median_by_bundesland(self.conn, profile, bl)
+            if mb is not None:
+                bl_median = f"   |   Median {bl}: {mb:.2f} EUR"
         self.counter_label.configure(
-            text=f"Deals heute: {deals_today}   |   aktive Profile: {active}/{len(self.cfg.profiles)}")
+            text=f"Deals heute: {deals_today}   |   aktive Profile: {active}/{len(self.cfg.profiles)}"
+                 f"{trend}{bl_median}")
         self._update_calibration()
         self._draw_chart()
         self.after(15000, self._refresh_stats)
@@ -1075,7 +1211,7 @@ class DealbotApp(ctk.CTk if ctk else object):
                 continue
             real = stats.get("echter_deal", 0) + stats.get("gekauft", 0)
             quote = real / total
-            hint = calibration_hint(real, total)
+            hint = calibration_hint(real, total, threshold=p.deal_threshold_percent)
             lines.append(f"{p.name}: {real}/{total} echte Deals ({quote:.0%}) - {hint}")
         self.calibration_label.configure(
             text="Kalibrierung (letzte 30 Tage):\n" + ("\n".join(lines) if lines else "noch kein Feedback vorhanden"))

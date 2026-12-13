@@ -52,7 +52,8 @@ def bundled_file(name: str) -> Path:
 DEFAULT_DEAL_THRESHOLD_PERCENT = 35.0
 BUILTIN_EXCLUDE_KEYWORDS = ["defekt", "ersatzteil", "tausch", "bastler", "zu verschenken",
                             "huelle", "huelse", "case", "cover", "panzerglas", "displayschutz",
-                            "schutzglas", "bumper", "skin", "aufkleber", "etui"]
+                            "schutzglas", "bumper", "skin", "aufkleber", "etui",
+                            "reserviert", "nicht mehr verfügbar", "nicht mehr verfuegbar"]
 
 
 BUNDESLAENDER = ["Alle", "Burgenland", "Kärnten", "Niederösterreich", "Oberösterreich",
@@ -102,6 +103,23 @@ def _parse_bool(raw: str, default: bool) -> bool:
 
 
 EXAMPLE_CONFIG = bundled_file("config.example.ini")
+
+
+def validate_config(cfg: Config) -> list[str]:
+    """Klartext-Warnungen zu ungültigen/ungünstigen Config-Werten (nie hart fehlschlagen)."""
+    problems = []
+    for p in cfg.profiles:
+        if p.price_min is not None and p.price_max is not None and p.price_min > p.price_max:
+            problems.append(f"Profil {p.name}: price_min ({p.price_min}) > price_max ({p.price_max})")
+        if p.category_path and not __import__("re").match(r"^[a-z0-9-]+-\d+$", p.category_path):
+            problems.append(f"Profil {p.name}: category_path '{p.category_path}' sieht ungueltig aus (erwartet z. B. 'smartphones-handys-2722')")
+        if not p.keywords.strip():
+            problems.append(f"Profil {p.name}: leerer Suchbegriff")
+        if p.deal_threshold_percent <= 0:
+            problems.append(f"Profil {p.name}: deal_threshold_percent <= 0 -> jeder Treffer alarmiert")
+    if cfg.min_interval_seconds < 30:
+        problems.append(f"min_interval_seconds = {cfg.min_interval_seconds} < 30s ist sehr aggressiv (Rate-Limit-Risiko)")
+    return problems
 
 
 def load_example_profiles(path: str | Path | None = None) -> list[SearchProfile]:

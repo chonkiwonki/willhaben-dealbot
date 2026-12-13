@@ -1,0 +1,97 @@
+"""Roadmap-Features: Gone-Erkennung, Reserviert-Ausschluss, Config-Validierung,
+Preisverlauf, Trend, Nur-Deals-Filter, konkrete Schwellen-Empfehlung."""
+from datetime import datetime, timedelta, timezone
+
+from willhaben_dealbot import db as db_module, monitor
+from willhaben_dealbot.api import Ad
+from willhaben_dealbot.config import Config, SearchProfile, validate_config
+from willhaben_dealbot.gui import deal_row_visible
+
+NOW = datetime(2026, 12, 12, tzinfo=timezone.utc)
+
+
+def _ad(i, price=300.0, title="iPhone 14"):
+    return Ad(ad_id=str(i), title=title, price=price, created=NOW, url=f"https://www.willhaben.at/iad/{i}")
+
+
+def _cfg(**kw):
+    return Config(profiles=[SearchProfile(name="p1", keywords="iPhone 14", price_min=10, price_max=900)], **kw)
+
+
+# --- Gone-Erkennung ---
+
+def test_detect_gone_ads_marks_vanished_once(tmp_path):
+    conn = db_module.connect(str(tmp_path / "t.db"))
+    profile = _cfg().profiles[0]
+    old = NOW - timedelta(hours=48)
+    db_module.insert_ad(conn, _ad("1"), "p1", old)  # lange nicht gesehen
+    db_module.touch_ad(conn, "2", old) if False else None
+    db_module.insert_ad(conn, _ad("2"), "p1", NOW)  # gerade gesehen
+    n = monitor.detect_gone_ads(conn, profile, [_ad("2")], NOW)
+    assert n == 1
+    events = conn.execute("SELECT kind FROM events WHERE ad_id='1'").fetchall()
+    assert [e["kind"] for e in events] == ["gone"]
+    # zweites Mal: kein Duplikat
+    assert monitor.detect_gone_ads(conn, profile, [_ad("2")], NOW) == 0
+
+
+def test_reserviert_title_excluded(conn=None, tmp_path=None):
+    pass
+
+
+def test_reserviert_is_default_excluded(tmp_path):
+    conn = db_module.connect(str(tmp_path / "t.db"))
+    profile = _cfg().profiles[0]
+    ads = [_ad("1", title="(reserviert) iPhone 14"), _ad("2", title="iPhone 14")]
+    hits = monitor.scan_profile(conn, profile, ads, NOW, extra_exclude=Config().default_exclude_keywords)
+    assert [h.ad.ad_id for h in hits] == ["2"]
+
+
+# --- Config-Validierung ---
+
+def test_validate_config_warnings():
+    cfg = Config(profiles=[SearchProfile(name="bad", keywords="x", price_min=500, price_max=100,
+                                         category_path="kaputt", deal_threshold_percent=0)],
+                 min_interval_seconds=10)
+    problems = validate_config(cfg)
+    assert any("price_min" in p for p in problems)
+    assert any("category_path" in p for p in problems)
+    assert any("threshold" in p for p in problems)
+    assert any("min_interval" in p for p in problems)
+    assert validate_config(_cfg()) == []
+
+
+# --- Preisverlauf + Trend ---
+
+def test_price_history(tmp_path):
+    conn = db_module.connect(str(tmp_path / "t.db"))
+    db_module.insert_ad(conn, _ad("1", price=500.0), "p1", NOW)
+    db_module.record_event(conn, "1", "p1", "new", 500.0, None, NOW)
+    db_module.update_price(conn, "1", 400.0, NOW + timedelta(hours=1))
+    db_module.record_event(conn, "1", "p1", "price_drop", 400.0, 500.0, NOW + timedelta(hours=1))
+    hist = db_module.price_history(conn, "1")
+    assert [h["price"] for h in hist] == [500.0, 400.0, 400.0]
+
+
+def test_median_trend(tmp_path):
+    conn = db_module.connect(str(tmp_path / "t.db"))
+    db_module.insert_price_stat(conn, "p1", 500.0, 30, NOW - timedelta(days=20))
+    db_module.insert_price_stat(conn, "p1", 400.0, 30, NOW - timedelta(days=2))
+    m7, m30 = monitor.median_trend(conn, "p1", NOW)
+    assert m7 == 400.0 and m30 == 450.0  # 30d-Fenster enthaelt beide Werte
+
+
+# --- Nur-Deals-Filter + Kalibrierung ---
+
+def test_only_deals_filter():
+    deal = {"profil": "p1", "score_val": 40.0, "gewinn_val": 100.0, "titel": "iPhone 14"}
+    nope = {"profil": "p1", "score_val": -10.0, "gewinn_val": -5.0, "titel": "iPhone 14"}
+    assert deal_row_visible(deal, None, "Alle", "", only_deals=True, min_profit=30.0) is True
+    assert deal_row_visible(nope, None, "Alle", "", only_deals=True, min_profit=30.0) is False
+    assert deal_row_visible(nope, None, "Alle", "", only_deals=False) is True
+
+
+def test_calibration_hint_concrete_suggestion():
+    assert "senken auf 25%" in monitor.calibration_hint(1, 10, threshold=35.0)
+    assert "anheben auf 45%" in monitor.calibration_hint(9, 10, threshold=35.0)
+    assert "passt" in monitor.calibration_hint(5, 10, threshold=35.0)
