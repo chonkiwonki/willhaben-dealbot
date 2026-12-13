@@ -211,24 +211,25 @@ class DealbotApp(ctk.CTk if ctk else object):
 
         header = ctk.CTkFrame(self, height=64, corner_radius=0, fg_color="transparent")
         header.grid(row=0, column=1, sticky="ew", padx=16, pady=(12, 4))
+        header.grid_columnconfigure(1, weight=1)
         self.start_btn = ctk.CTkButton(header, text="▶  Start", width=120, height=38, corner_radius=10,
                                        fg_color=self.ACCENT, hover_color="#3b82f6",
                                        font=ctk.CTkFont(size=14, weight="bold"),
                                        command=self.toggle_monitoring)
-        self.start_btn.pack(side="left", padx=(0, 14))
+        self.start_btn.grid(row=0, column=0, sticky="w", padx=(0, 14))
         status_box = ctk.CTkFrame(header, fg_color="transparent")
-        status_box.pack(side="left")
+        status_box.grid(row=0, column=1, sticky="ew")
         self.status_label = ctk.CTkLabel(status_box, text="● gestoppt",
-                                         font=ctk.CTkFont(size=15, weight="bold"),
+                                         font=ctk.CTkFont(size=16, weight="bold"),
                                          text_color="#ff5f57")
-        self.status_label.pack(anchor="w")
+        self.status_label.pack(anchor="center")
         self.next_label = ctk.CTkLabel(status_box, text="", font=ctk.CTkFont(size=11),
                                        text_color="#999999")
-        self.next_label.pack(anchor="w")
+        self.next_label.pack(anchor="center")
         ctk.CTkButton(header, text="↺ Reset", width=90, height=38, corner_radius=10,
                       fg_color="transparent", hover_color="#3a3a3a",
                       text_color="#ff5f57", font=ctk.CTkFont(size=13),
-                      command=self._full_reset).pack(side="right")
+                      command=self._full_reset).grid(row=0, column=2, sticky="e")
 
         self.content = ctk.CTkFrame(self, corner_radius=12)
         self.content.grid(row=1, column=1, sticky="nsew", padx=16, pady=8)
@@ -364,8 +365,8 @@ class DealbotApp(ctk.CTk if ctk else object):
     def _build_deals_tab(self):
         self._style_tree(None)
         self.tab_deals.grid_columnconfigure(0, weight=1)
-        self.tab_deals.grid_rowconfigure(1, weight=3)
-        self.tab_deals.grid_rowconfigure(3, weight=1)
+        self.tab_deals.grid_rowconfigure(2, weight=3)
+        self.tab_deals.grid_rowconfigure(4, weight=1)
         self._deal_rows = []          # alle Deals: dict(zeit, titel, profil, preis, score, fb, url, hit)
         self._render_pending = False
         self._sort_col = "zeit"
@@ -374,7 +375,7 @@ class DealbotApp(ctk.CTk if ctk else object):
         filter_bar = ctk.CTkFrame(self.tab_deals, fg_color="transparent")
         filter_bar.grid(row=0, column=0, sticky="ew", padx=8, pady=(8, 0))
         filter_bar2 = ctk.CTkFrame(self.tab_deals, fg_color="transparent")
-        filter_bar2.grid(row=0, column=0, sticky="ew", padx=8, pady=(34, 0))  # zweite Zeile
+        filter_bar2.grid(row=1, column=0, sticky="ew", padx=8, pady=(0, 0))  # eigene zweite Zeile
         ctk.CTkLabel(filter_bar, text="Filter:", font=self.base_font).pack(side="left", padx=(0, 6))
         profile_names = ["Alle"] + [p.name for p in self.cfg.profiles]
         self.filter_profile_var = ctk.StringVar(value="Alle")
@@ -395,7 +396,7 @@ class DealbotApp(ctk.CTk if ctk else object):
 
 
         table_frame = ctk.CTkFrame(self.tab_deals, corner_radius=10)
-        table_frame.grid(row=1, column=0, sticky="nsew", padx=8, pady=4)
+        table_frame.grid(row=2, column=0, sticky="nsew", padx=8, pady=4)
         table_frame.grid_columnconfigure(0, weight=1)
         table_frame.grid_rowconfigure(0, weight=1)
         columns = ("zeit", "titel", "profil", "preis", "score", "gewinn", "risiko", "fb")
@@ -428,9 +429,9 @@ class DealbotApp(ctk.CTk if ctk else object):
         self.deal_tree.bind("<Button-3>", self._on_row_rightclick)
         self.deal_urls = {}
         ctk.CTkLabel(self.tab_deals, text="Log (letzte Meldungen):",
-                     font=self.base_font).grid(row=2, column=0, sticky="w", padx=10, pady=(4, 0))
+                     font=self.base_font).grid(row=3, column=0, sticky="w", padx=10, pady=(4, 0))
         self.log_box = ctk.CTkTextbox(self.tab_deals, font=self.mono_font, corner_radius=10)
-        self.log_box.grid(row=3, column=0, sticky="nsew", padx=8, pady=(2, 8))
+        self.log_box.grid(row=4, column=0, sticky="nsew", padx=8, pady=(2, 8))
         self.log_box.configure(state="disabled")
 
     def _sort_deals(self, col):
@@ -779,10 +780,10 @@ class DealbotApp(ctk.CTk if ctk else object):
                           command=lambda _: self._draw_chart()).pack(side="left", padx=5)
         ctk.CTkButton(top, text="↻ Aktualisieren", corner_radius=8,
                       command=self._refresh_stats).pack(side="left", padx=5)
-        self.counter_label = ctk.CTkLabel(top, text="", font=self.base_font)
+        self.counter_label = ctk.CTkLabel(top, text="", font=self.base_font, wraplength=520, justify="left")
         self.counter_label.pack(side="left", padx=20)
         self.calibration_label = ctk.CTkLabel(self.tab_stats, text="", font=ctk.CTkFont(size=12),
-                                              text_color="#ffcc66", wraplength=900, justify="left")
+                                              text_color="#ffcc66", wraplength=760, justify="left")
         self.calibration_label.pack(fill="x", padx=10, pady=(0, 6))
         self.chart_canvas = ctk.CTkCanvas(self.tab_stats, bg="#212121", highlightthickness=1,
                                          highlightbackground="#3a3a3a")
