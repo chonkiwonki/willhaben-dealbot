@@ -255,12 +255,10 @@ class DealbotApp(ctk.CTk if ctk else object):
         self.ampel_label.pack(side="left", padx=14)
 
     def _build_settings_tab(self):
-        self.tab_settings.grid_columnconfigure(0, weight=1)
-        self.tab_settings.grid_rowconfigure(0, weight=1)
         ctk.CTkLabel(self.tab_settings, text="Einstellungen & Diagnose",
-                     font=ctk.CTkFont(size=16, weight="bold")).grid(row=0, column=0, sticky="w", padx=14, pady=(14, 10))
+                     font=ctk.CTkFont(size=16, weight="bold")).pack(anchor="w", padx=14, pady=(14, 10))
         scroll = ctk.CTkScrollableFrame(self.tab_settings)
-        scroll.grid(row=1, column=0, sticky="nsew", padx=6, pady=(0, 6))
+        scroll.pack(fill="both", expand=True, padx=6, pady=(0, 6))
         self.notify_var = ctk.BooleanVar(value=self.cfg.notify_enabled)
         ctk.CTkCheckBox(scroll, text="\U0001f514 Toast/ntfy-Benachrichtigungen bei Deals (Liste zeigt alle Deals sowieso)",
                         variable=self.notify_var, command=self._save_settings,
@@ -375,6 +373,8 @@ class DealbotApp(ctk.CTk if ctk else object):
 
         filter_bar = ctk.CTkFrame(self.tab_deals, fg_color="transparent")
         filter_bar.grid(row=0, column=0, sticky="ew", padx=8, pady=(8, 0))
+        filter_bar2 = ctk.CTkFrame(self.tab_deals, fg_color="transparent")
+        filter_bar2.grid(row=0, column=0, sticky="ew", padx=8, pady=(34, 0))  # zweite Zeile
         ctk.CTkLabel(filter_bar, text="Filter:", font=self.base_font).pack(side="left", padx=(0, 6))
         profile_names = ["Alle"] + [p.name for p in self.cfg.profiles]
         self.filter_profile_var = ctk.StringVar(value="Alle")
@@ -390,16 +390,8 @@ class DealbotApp(ctk.CTk if ctk else object):
         self.filter_search_entry = ctk.CTkEntry(filter_bar, width=160, placeholder_text="Titel ...")
         self.filter_search_entry.pack(side="left", padx=2)
         self.filter_search_entry.bind("<Return>", lambda _: self._render_deals())
-        ctk.CTkButton(filter_bar, text="📄 CSV exportieren", height=28, corner_radius=8,
+        ctk.CTkButton(filter_bar, text="📄 CSV", height=28, width=70, corner_radius=8,
                       command=self.export_csv).pack(side="right", padx=4)
-        self.active_filter_label = ctk.CTkLabel(filter_bar, text="", font=ctk.CTkFont(size=11),
-                                                text_color="#ffcc66")
-        self.active_filter_label.pack(side="right", padx=8)
-        ctk.CTkButton(filter_bar, text="Filter", height=28, width=60, corner_radius=8,
-                      command=lambda: self._show_tab("settings")).pack(side="right", padx=4)
-        self.only_deals_var = ctk.BooleanVar(value=False)
-        ctk.CTkCheckBox(filter_bar, text="Nur Deals", variable=self.only_deals_var,
-                        command=self._render_deals, font=self.base_font).pack(side="right", padx=8)
 
 
         table_frame = ctk.CTkFrame(self.tab_deals, corner_radius=10)
@@ -423,7 +415,15 @@ class DealbotApp(ctk.CTk if ctk else object):
         self.deal_tree.tag_configure("profit", foreground="#30d158")
         self.deal_tree.tag_configure("risk", foreground="#ff5f57")
         self.deal_tree.tag_configure("gone", foreground="#777777")
-        self._build_column_menu(filter_bar)  # erst nach deal_tree-Erzeugung
+        self.active_filter_label = ctk.CTkLabel(filter_bar2, text="", font=ctk.CTkFont(size=11),
+                                                text_color="#ffcc66")
+        self.active_filter_label.pack(side="left", padx=8)
+        self.only_deals_var = ctk.BooleanVar(value=False)
+        ctk.CTkCheckBox(filter_bar2, text="Nur Deals", variable=self.only_deals_var,
+                        command=self._render_deals, font=self.base_font).pack(side="left", padx=10)
+        ctk.CTkButton(filter_bar2, text="Filter", height=28, width=90, corner_radius=8,
+                      command=lambda: self._show_tab("settings")).pack(side="left", padx=4)
+        self._build_column_menu(filter_bar2)  # erst nach deal_tree-Erzeugung
         self.deal_tree.bind("<Double-1>", self._open_selected_ad)
         self.deal_tree.bind("<Button-3>", self._on_row_rightclick)
         self.deal_urls = {}
