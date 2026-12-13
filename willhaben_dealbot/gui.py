@@ -212,13 +212,14 @@ class DealbotApp(ctk.CTk if ctk else object):
         header = ctk.CTkFrame(self, height=64, corner_radius=0, fg_color="transparent")
         header.grid(row=0, column=1, sticky="ew", padx=16, pady=(12, 4))
         header.grid_columnconfigure(1, weight=1)
+        header.grid_rowconfigure(0, weight=1)
         self.start_btn = ctk.CTkButton(header, text="▶  Start", width=120, height=38, corner_radius=10,
                                        fg_color=self.ACCENT, hover_color="#3b82f6",
                                        font=ctk.CTkFont(size=14, weight="bold"),
                                        command=self.toggle_monitoring)
         self.start_btn.grid(row=0, column=0, sticky="w", padx=(0, 14))
         status_box = ctk.CTkFrame(header, fg_color="transparent")
-        status_box.grid(row=0, column=1, sticky="ew")
+        status_box.grid(row=0, column=1, sticky="nsew")  # fuellt die Zeile -> Labels zentriert auf Button-Hoehe
         self.status_label = ctk.CTkLabel(status_box, text="● gestoppt",
                                          font=ctk.CTkFont(size=16, weight="bold"),
                                          text_color="#ff5f57")
@@ -229,7 +230,7 @@ class DealbotApp(ctk.CTk if ctk else object):
         ctk.CTkButton(header, text="↺ Reset", width=90, height=38, corner_radius=10,
                       fg_color="transparent", hover_color="#3a3a3a",
                       text_color="#ff5f57", font=ctk.CTkFont(size=13),
-                      command=self._full_reset).grid(row=0, column=2, sticky="e")
+                      command=self._full_reset).grid(row=0, column=2, sticky="e", pady=13)
 
         self.content = ctk.CTkFrame(self, corner_radius=12)
         self.content.grid(row=1, column=1, sticky="nsew", padx=16, pady=8)
@@ -376,18 +377,18 @@ class DealbotApp(ctk.CTk if ctk else object):
         filter_bar.grid(row=0, column=0, sticky="ew", padx=8, pady=(8, 0))
         filter_bar2 = ctk.CTkFrame(self.tab_deals, fg_color="transparent")
         filter_bar2.grid(row=1, column=0, sticky="ew", padx=8, pady=(0, 0))  # eigene zweite Zeile
-        ctk.CTkLabel(filter_bar, text="Filter:", font=self.base_font).pack(side="left", padx=(0, 6))
+        ctk.CTkLabel(filter_bar, text="Filter:", font=self.base_font).pack(side="left", padx=(0, 8))
         profile_names = ["Alle"] + [p.name for p in self.cfg.profiles]
         self.filter_profile_var = ctk.StringVar(value="Alle")
         ctk.CTkOptionMenu(filter_bar, values=profile_names, variable=self.filter_profile_var,
-                          width=140, command=lambda _: self._render_deals()).pack(side="left", padx=4)
-        ctk.CTkLabel(filter_bar, text="Score ab %:", font=self.base_font).pack(side="left", padx=(10, 2))
+                          width=140, command=lambda _: self._render_deals()).pack(side="left", padx=8)
+        ctk.CTkLabel(filter_bar, text="Score ab %:", font=self.base_font).pack(side="left", padx=(18, 4))
         self.filter_score_entry = ctk.CTkEntry(filter_bar, width=60, placeholder_text="0")
-        self.filter_score_entry.pack(side="left", padx=2)
+        self.filter_score_entry.pack(side="left", padx=4)
         self.filter_score_entry.bind("<Return>", lambda _: self._render_deals())
         ctk.CTkButton(filter_bar, text="Anwenden", width=80, height=28, corner_radius=8,
-                      command=self._render_deals).pack(side="left", padx=4)
-        ctk.CTkLabel(filter_bar, text="Suche:", font=self.base_font).pack(side="left", padx=(10, 2))
+                      command=self._render_deals).pack(side="left", padx=10)
+        ctk.CTkLabel(filter_bar, text="Suche:", font=self.base_font).pack(side="left", padx=(18, 4))
         self.filter_search_entry = ctk.CTkEntry(filter_bar, width=160, placeholder_text="Titel ...")
         self.filter_search_entry.pack(side="left", padx=2)
         self.filter_search_entry.bind("<Return>", lambda _: self._render_deals())
