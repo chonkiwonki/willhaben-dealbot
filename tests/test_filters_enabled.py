@@ -264,4 +264,4 @@ def test_global_filter_drop_is_logged(conn, seed_stats, now):
     ads = [_ad("1", bundesland="Wien"), _ad("2", bundesland="Tirol"), _ad("3", bundesland="Tirol")]
     warnings = []
     monitor.run_once(cfg, conn, lambda p: ads, now=NOW, warnings=warnings)
-    assert any("Global-Filter hat 2/3" in w for w in warnings)
+    assert any("verwirft 2/3" in w for w in warnings)

@@ -29,7 +29,7 @@ def test_api_failure_warns_and_pauses(conn, cfg, now):
     warnings = []
     results = monitor.run_once(cfg, conn, broken, now=now, warnings=warnings)
     assert results["iphone"] == []
-    assert any("pausiert" in w for w in warnings)
+    assert any("pausiere" in w for w in warnings)
 
 
 def test_log_rotation_config(tmp_path):

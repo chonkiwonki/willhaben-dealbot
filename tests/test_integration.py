@@ -63,7 +63,7 @@ def test_smoke_full_cycle(conn, cfg, now, seed_stats):
     r4 = monitor.run_once(cfg, conn, broken, notifier=FakeNotifier(), now=now + timedelta(minutes=15),
                            warnings=warnings)
     assert r4["iphone"] == []
-    assert any("pausiert" in w for w in warnings)
+    assert any("pausiere" in w for w in warnings)
     assert monitor.should_run(conn, "iphone", 180, now + timedelta(minutes=20)) is False
     assert monitor.should_run(conn, "iphone", 180, now + timedelta(minutes=45)) is True
 

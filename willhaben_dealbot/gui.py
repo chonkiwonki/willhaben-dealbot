@@ -27,7 +27,7 @@ except ImportError:
 
 LOG_MAX_LINES = 200
 DEFAULT_CONFIG = PROGRAM_DIR / "config.ini"
-VERSION = "3.7.3"  # wird bei Releases gepflegt (Auto-Update-Check vergleicht damit)
+VERSION = "3.7.4"  # wird bei Releases gepflegt (Auto-Update-Check vergleicht damit)
 
 
 def deal_row_visible(row: dict, min_score: float | None, profile_filter: str, search: str,
@@ -684,7 +684,7 @@ class DealbotApp(ctk.CTk if ctk else object):
         if val is None:
             return
         db_module.watch_add(self.conn, row["ad_id"], row["profil"], val, db_module.utcnow())
-        self._log(f"👁 Watchlist: {row['titel'][:40]} <= {val:.2f} EUR")
+        self._log(f"👁 Watchlist aktiv: {row['titel'][:40]} – Alarm bei ≤ {val:.2f} €")
 
     def _show_deal_details(self, row):
         import tkinter.messagebox as mb
@@ -1044,14 +1044,14 @@ class DealbotApp(ctk.CTk if ctk else object):
             self.thread.stop()
             self.start_btn.configure(text="▶ Start")
             self._set_status("● stoppt …", "#ffcc66")  # Thread meldet danach selbst "gestoppt"
-            self._log("Monitoring wird beendet ...")
+            self._log("⏹ Stoppe Monitoring …")
             return
         self.thread = MonitorThread(self.cfg, self._resolve_db_path(),
                                     self.out_queue, self.notifier)
         self.thread.start()
         self.start_btn.configure(text="⏹ Stop")
         self._set_status("● läuft", "#30d158")
-        self._log("Monitoring gestartet.")
+        self._log("▶ Monitoring gestartet – scanne alle Profile …")
 
     def _full_reset(self):
         import tkinter.messagebox as mb
@@ -1258,7 +1258,7 @@ class DealbotApp(ctk.CTk if ctk else object):
         elif kind == "gone":
             self._deal_rows = [r for r in self._deal_rows if r["ad_id"] != payload]
             self._render_pending = True
-            self._log(f"🗑 Anzeige nicht mehr verfügbar, aus Liste entfernt: {payload}")
+            self._log(f"🗑 Weg (verkauft/gelöscht, 2 Scans nicht mehr gesehen): Anzeige {payload} aus Liste entfernt")
         elif kind == "status":
             running = payload == "läuft"
             self._set_status("● läuft" if running else "● gestoppt",
@@ -1324,7 +1324,7 @@ class DealbotApp(ctk.CTk if ctk else object):
             if r["ad_id"] == hit.ad.ad_id:
                 r["kauf"] = f"{prob:.0%}"
                 r["kauf_val"] = prob
-        self._log(f"Deal ({hit.kind}): {hit.ad.title} | {preis} | Score {score}")
+        self._log(f"🎯 Neuer Treffer [{hit.profile}] ({hit.kind}): {hit.ad.title[:60]} | {preis} | Score {score}")
 
     def _alert_feedback(self):
         try:

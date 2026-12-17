@@ -393,15 +393,15 @@ def expected_net_profit(price: float | None, median: float | None, cfg) -> float
     return median * (1.0 - disc) - price - travel
 
 
-GONE_AFTER_HOURS = 0  # 0 = sofort: fehlt die Anzeige beim naechsten Scan in den Ergebnissen, ist sie weg
+GONE_AFTER_SECONDS = 120  # erst 'weg' nach 2 Scan-Intervallen (2x60s) nicht gesehen -> keine False-Positives (Seite 2+)
 
 
 def detect_gone_ads(conn, profile, current_ads: list[Ad], now: datetime,
-                    gone_after_hours: int = GONE_AFTER_HOURS) -> int:
+                    gone_after_seconds: int = GONE_AFTER_SECONDS) -> list:
     """Anzeigen, die frueher gesehen, jetzt aber nicht mehr in den Ergebnissen sind,
     bekommen einmalig ein 'gone'-Event (nicht mehr verfügbar)."""
     current_ids = {a.ad_id for a in current_ads}
-    cutoff = (now - timedelta(hours=gone_after_hours)).isoformat()
+    cutoff = (now - timedelta(seconds=gone_after_seconds)).isoformat()
     rows = conn.execute(
         "SELECT ad_id FROM ads WHERE profile = ? AND last_seen < ?", (profile.name, cutoff)).fetchall()
     gone_ids = []
@@ -448,17 +448,15 @@ def run_once(cfg, conn, search_fn, notifier=None, now: datetime | None = None,
                 _median, ads = warmup_profile(conn, profile, now, paged, progress_cb)
                 warmups += 1
                 if warnings is not None:
-                    warnings.append(f"Profil {profile.name}: Warm-up abgeschlossen "
-                                    f"({len(ads)} Anzeigen nach allen Filtern uebernommen)")
+                    warnings.append(f"🌡️ [{profile.name}] Warm-up fertig: {len(ads)} Anzeigen übernommen (Median bildet sich)")
             if ads is None:
                 raw_ads = search_fn(profile)
                 ads = apply_filters(raw_ads, profile, cfg)
                 dropped = len(raw_ads) - len(ads)
                 if warnings is not None and dropped:
-                    warnings.append(f"Profil {profile.name}: Global-Filter hat {dropped}/{len(raw_ads)} "
-                                    f"Anzeigen verworfen (Bundesland/PayLivery)")
+                    warnings.append(f"🔍 [{profile.name}] Global-Filter (Bundesland/PayLivery) verwirft {dropped}/{len(raw_ads)} Anzeigen")
         except Exception as exc:
-            msg = f"Profil {profile.name}: Abfrage fehlgeschlagen ({exc}) - pausiert fuer 30 Min"
+            msg = f"⛔ [{profile.name}] Abfrage fehlgeschlagen ({exc}) – pausiere 30 Min."
             if warnings is not None:
                 warnings.append(msg)
             note_error_today(conn, now)
@@ -486,8 +484,7 @@ def run_once(cfg, conn, search_fn, notifier=None, now: datetime | None = None,
                 hit.ad, median, sample_size, getattr(cfg, "scam_check_enabled", True))
         results[profile.name] = hits
         if warnings is not None and ads and sample_size < MIN_SAMPLE_FOR_SCORE:
-            warnings.append(f"Profil {profile.name}: nur {sample_size} gueltige Anzeigen - "
-                            f"Deal-Score voruebergehend n/a (mind. {MIN_SAMPLE_FOR_SCORE} noetig)")
+            warnings.append(f"⚠️ [{profile.name}] nur {sample_size} passende Anzeigen (min. {MIN_SAMPLE_FOR_SCORE} nötig) – Score vorübergehend nicht berechenbar")
         min_profit = getattr(cfg, "min_expected_profit_eur", 30.0)
         relevant = [h for h in hits
                     if alert_cooled_down(conn, h.ad.ad_id, now)
