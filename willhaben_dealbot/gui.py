@@ -1228,7 +1228,7 @@ class DealbotApp(ctk.CTk if ctk else object):
         profile = self.stats_profile_var.get()
         if not profile or profile == "-":
             return
-        history = db_module.get_price_stat_history(self.conn, profile)
+        history = db_module.get_price_stat_history_daily(self.conn, profile, days=30)  # taeglich geglaettet
         width = max(canvas.winfo_width(), 400)
         height = max(canvas.winfo_height(), 200)
         if len(history) < 2:

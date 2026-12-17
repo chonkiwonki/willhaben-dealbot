@@ -82,11 +82,13 @@ def test_filter_change_live_without_restart(tmp_path):
 
 # ---------- Block 2: enabled-System ----------
 
-def test_seed_creates_8_disabled_profiles(tmp_path):
+def test_seed_creates_all_example_profiles_disabled(tmp_path):
     target = tmp_path / "config.ini"
     cfg = seed_config_from_example(target)
     assert target.is_file()
-    assert len(cfg.profiles) == 8
+    from willhaben_dealbot.config import load_example_profiles
+    assert len(cfg.profiles) == len(load_example_profiles())
+    assert all(not p.enabled for p in cfg.profiles)
     assert all(not p.enabled for p in cfg.profiles)
     reloaded = load_config(target)
     assert all(not p.enabled for p in reloaded.profiles)

@@ -244,11 +244,12 @@ def median_trend(conn, profile_name: str, now: datetime) -> tuple[float | None, 
     """(Median letzte 7 Tage, Median letzte 30 Tage) aus price_stats-History."""
     import statistics
     def _median(days):
-        cutoff = (now - timedelta(days=days)).isoformat()
+        # taeglich aggregiert (Ø pro Tag), sonst verzerren tausende Scan-Punkte das Ergebnis
         rows = conn.execute(
-            "SELECT median FROM price_stats WHERE profile = ? AND median IS NOT NULL"
-            " AND updated_at >= ? ORDER BY updated_at ASC", (profile_name, cutoff)).fetchall()
-        vals = [r["median"] for r in rows]
+            "SELECT AVG(median) AS m FROM price_stats WHERE profile = ? AND median IS NOT NULL"
+            " AND updated_at >= datetime('now', ?) GROUP BY substr(updated_at, 1, 10)",
+            (profile_name, f"-{days} days")).fetchall()
+        vals = [r["m"] for r in rows]
         return statistics.median(vals) if vals else None
     return _median(7), _median(30)
 
@@ -356,7 +357,7 @@ def expected_net_profit(price: float | None, median: float | None, cfg) -> float
     return median * (1.0 - disc) - price - travel
 
 
-GONE_AFTER_HOURS = 24  # Anzeige gilt als "nicht mehr verfügbar", wenn X Stunden nicht mehr gesehen
+GONE_AFTER_HOURS = 1  # Anzeige gilt als "nicht mehr verfügbar", wenn X Stunden nicht mehr gesehen
 
 
 def detect_gone_ads(conn, profile, current_ads: list[Ad], now: datetime,

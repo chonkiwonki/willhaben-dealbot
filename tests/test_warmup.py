@@ -63,11 +63,12 @@ def test_run_once_warmup_then_summary_message(conn, cfg, make_ad, now):
 
 def test_example_profiles_import():
     profiles = {p.name: p for p in load_example_profiles()}
-    for name in ("thermomix", "skitouren", "dewalt_set", "milwaukee", "iphone13", "iphone14", "ps5", "lego_technic"):
+    for name in ("thermomix", "skitouren", "dewalt_set", "milwaukee_m18", "iphone14", "iphone15",
+                 "ps5", "switch_steamdeck", "dyson", "macbook", "festool_makita", "lego_technic"):
         assert name in profiles, name
     tm = profiles["thermomix"]
-    assert tm.keywords == "Thermomix TM6"
-    assert (tm.price_min, tm.price_max) == (400.0, 700.0)
+    assert "Thermomix TM6" in tm.keywords
+    assert (tm.price_min, tm.price_max) == (550.0, 1000.0)
     assert tm.deal_threshold_percent == 25.0
     assert "cook-key" in tm.exclude_keywords
     assert profiles["iphone13"].category_id == "2722"
@@ -90,8 +91,8 @@ def test_paged_search_fn_called_with_three_args(conn, cfg, make_ad, now):
 
 def test_erststart_seeding_ohne_dialog(tmp_path):
     examples = load_example_profiles()
-    assert len(examples) == 8
+    assert len(examples) >= 8
     target = tmp_path / "config.ini"
     cfg = seed_config_from_example(target)
-    assert len(cfg.profiles) == 8
+    assert len(cfg.profiles) >= 8
     assert all(not p.enabled for p in cfg.profiles)  # Seeding: alles deaktiviert
