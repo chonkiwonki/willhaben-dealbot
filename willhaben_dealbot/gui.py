@@ -27,7 +27,7 @@ except ImportError:
 
 LOG_MAX_LINES = 200
 DEFAULT_CONFIG = PROGRAM_DIR / "config.ini"
-VERSION = "3.8.0"  # wird bei Releases gepflegt (Auto-Update-Check vergleicht damit)
+VERSION = "3.8.1"  # wird bei Releases gepflegt (Auto-Update-Check vergleicht damit)
 
 
 def deal_row_visible(row: dict, min_score: float | None, profile_filter: str, search: str,
@@ -489,7 +489,7 @@ class DealbotApp(ctk.CTk if ctk else object):
         cutoff = (db_module.utcnow() - timedelta(hours=max_age_hours)).isoformat()
         rows = self.conn.execute(
             "SELECT e.ad_id, e.profile, e.kind, e.price, e.old_price, e.created_at, a.title,"
-            " a.bundesland, a.paylivery, a.created, a.url FROM events e"
+            " a.bundesland, a.paylivery, COALESCE(a.created, a.first_seen) AS created, a.url FROM events e"
             " JOIN ads a ON a.ad_id = e.ad_id"
             " WHERE e.kind IN ('new','price_drop') AND e.created_at >= ?"
             " AND a.last_seen >= ? AND a.title IS NOT NULL"
@@ -1287,15 +1287,10 @@ class DealbotApp(ctk.CTk if ctk else object):
         now = vienna_now()
         zeit = now.strftime("%d.%m. %H:%M")
         created = getattr(hit.ad, "created", None)
-        if created is not None:
-            try:
-                age_min = max(0, int((now - created).total_seconds() // 60))
-            except Exception:
-                age_min = 9999
-        else:
-            age_min = 9999
-        online = (f"{age_min // 60}h {age_min % 60}m" if age_min < 60 * 24
-                  else f"{age_min // 1440}d") if age_min < 9999 else "?"
+        if created is None or created > now:
+            created = now  # first_seen: Anzeige ist neu fuer uns -> "0m" und zaehlt hoch
+        age_min = max(0, int((now - created).total_seconds() // 60))
+        online = f"{age_min // 60}h {age_min % 60}m" if age_min < 1440 else f"{age_min // 1440}d"
         preis = f"{hit.ad.price:.2f} €" if hit.ad.price is not None else "k. A."
         score = f"{hit.deal_score:.0f} %" if hit.deal_score is not None else "-"
         self._deal_rows.append({
