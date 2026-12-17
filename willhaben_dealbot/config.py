@@ -53,7 +53,7 @@ DEFAULT_DEAL_THRESHOLD_PERCENT = 35.0
 BUILTIN_EXCLUDE_KEYWORDS = ["defekt", "ersatzteil", "tausch", "bastler", "zu verschenken",
                             "huelle", "huelse", "case", "cover", "panzerglas", "displayschutz",
                             "schutzglas", "bumper", "skin", "aufkleber", "etui",
-                            "reserviert", "nicht mehr verfügbar", "nicht mehr verfuegbar"]
+                            "reserviert", "verkauft", "nicht mehr verfügbar", "nicht mehr verfuegbar"]
 
 
 BUNDESLAENDER = ["Alle", "Burgenland", "Kärnten", "Niederösterreich", "Oberösterreich",

@@ -70,7 +70,10 @@ def test_smoke_full_cycle(conn, cfg, now, seed_stats):
     # DB konsistent: 2 echte + 25 geseedete Anzeigen, Events protokolliert
     assert len(db_module.list_ads(conn)) == 27
     events = conn.execute("SELECT kind FROM events WHERE ad_id NOT LIKE 'seed%' ORDER BY id").fetchall()
-    assert [e["kind"] for e in events] == ["new", "new", "price_drop"]
+    kinds = [e["kind"] for e in events]
+    assert kinds[:3] == ["new", "new", "price_drop"]
+    # GONE_AFTER_HOURS=0: nicht mehr vorhandene Anzeigen werden sofort als 'gone' markiert
+    assert all(k in ("new", "price_drop", "gone") for k in kinds)
 
 
 def test_smoke_umlauts_and_special_chars(conn, cfg, now):

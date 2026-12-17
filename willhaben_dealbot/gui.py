@@ -27,7 +27,7 @@ except ImportError:
 
 LOG_MAX_LINES = 200
 DEFAULT_CONFIG = PROGRAM_DIR / "config.ini"
-VERSION = "3.5.2"  # wird bei Releases gepflegt (Auto-Update-Check vergleicht damit)
+VERSION = "3.5.3"  # wird bei Releases gepflegt (Auto-Update-Check vergleicht damit)
 
 
 def deal_row_visible(row: dict, min_score: float | None, profile_filter: str, search: str,
@@ -527,6 +527,14 @@ class DealbotApp(ctk.CTk if ctk else object):
                 if deal_row_visible(r, min_score, profile_filter, search,
                                     only_deals=bool(self.only_deals_var.get()),
                                     min_profit=self.cfg.min_expected_profit_eur)]
+        # sofort entfernen: reserviert/verkauft/nicht mehr verfuegbar im Titel
+        from .monitor import matches_excludes
+        gone_markers = ("reserviert", "verkauft", "nicht mehr verfügbar", "nicht mehr verfuegbar")
+        before = len(self._deal_rows)
+        self._deal_rows = [r for r in self._deal_rows
+                           if not matches_excludes(r["titel"], list(gone_markers))]
+        if len(self._deal_rows) < before:
+            self._log(f"\U0001f5d1 {before - len(self._deal_rows)} reservierte/verkaufte Anzeige(n) entfernt.")
         # "Online seit" live aktualisieren (aus gespeichertem Erstellungsdatum)
         now_render = vienna_now()
         for r in self._deal_rows:

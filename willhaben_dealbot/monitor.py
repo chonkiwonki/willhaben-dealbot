@@ -357,7 +357,7 @@ def expected_net_profit(price: float | None, median: float | None, cfg) -> float
     return median * (1.0 - disc) - price - travel
 
 
-GONE_AFTER_HOURS = 1  # Anzeige gilt als "nicht mehr verfügbar", wenn X Stunden nicht mehr gesehen
+GONE_AFTER_HOURS = 0  # 0 = sofort: fehlt die Anzeige beim naechsten Scan in den Ergebnissen, ist sie weg
 
 
 def detect_gone_ads(conn, profile, current_ads: list[Ad], now: datetime,
