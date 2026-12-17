@@ -380,20 +380,23 @@ class DealbotApp(ctk.CTk if ctk else object):
                       command=self.backup_database).pack(side="left", padx=12)
 
     def _show_tab(self, key):
-        if key == "stats":
-            self._refresh_stats()  # sofort aktualisieren beim Wechsel
         frames = {"deals": self.tab_deals, "profiles": self.tab_profiles,
                   "portfolio": self.tab_portfolio, "stats": self.tab_stats,
                   "settings": self.tab_settings}
-        if key == "portfolio":
-            self._refresh_portfolio()
         for name, frame in frames.items():
             if name == key:
                 frame.grid()
             else:
                 frame.grid_remove()
         for name, btn in self.nav_buttons.items():
-            btn.configure(fg_color=self.ACCENT if name == key else "transparent")
+            btn.configure(fg_color="#1f6feb" if name == key else "transparent")
+        if key == "stats":
+            try:
+                self._refresh_stats()  # sofort aktualisieren beim Wechsel
+            except Exception as exc:
+                self._log(f"⚠️ Statistik konnte nicht aktualisiert werden: {exc}")
+        if key == "portfolio":
+            self._refresh_portfolio()
 
     def _style_tree(self, tree):
         style = ttk.Style(self)
@@ -833,9 +836,22 @@ class DealbotApp(ctk.CTk if ctk else object):
             fees_val = 0.0
         try:
             dbm.mark_sold(self.conn, row["ad_id"], sold_price, sold_date, fees_val)
-            self._log(f"Verkauft erfasst: {row['titel'][:40]} -> {sold_price:.2f} EUR")
-        except ValueError as exc:
-            self._log(f"⚠️ {exc}")
+        except ValueError:
+            # noch kein "Gekauft" mit Kaufpreis -> jetzt nachtragen
+            ad = dbm.get_ad(self.conn, row["ad_id"])
+            buy = sd.askstring("Gekauft", "Kaufpreis (EUR) – wird als Gekauft vorgemerkt:", parent=self)
+            try:
+                buy_price = float(buy.replace(",", ".")) if buy else None
+            except ValueError:
+                buy_price = None
+            if buy_price is None:
+                self._log("⚠️ Abgebrochen: ohne Kaufpreis kein Verkauf möglich.")
+                return
+            dbm.record_feedback(self.conn, row["ad_id"], ad["profile"] if ad else "?",
+                                "gekauft", buy_price, dbm.utcnow())
+            dbm.mark_sold(self.conn, row["ad_id"], sold_price, sold_date, fees_val)
+        self._log(f"💵 Verkauft erfasst: {row['titel'][:40]} -> {sold_price:.2f} EUR (Netto wird berechnet)")
+        self._refresh_portfolio()  # sofort aktualisieren
 
     def _mark_listed(self, row):
         import tkinter.simpledialog as sd
