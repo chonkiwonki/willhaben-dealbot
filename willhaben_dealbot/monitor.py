@@ -127,7 +127,7 @@ def refresh_price_stats(conn, profile_name: str, now: datetime,
     return median, len(prices)
 
 
-MIN_SAMPLE_FOR_SCORE = 20  # Median aus <20 Anzeigen ist nicht belastbar -> Score "n/a", kein Deal-Alarm
+MIN_SAMPLE_FOR_SCORE = 8  # Median aus <20 Anzeigen ist nicht belastbar -> Score "n/a", kein Deal-Alarm
 
 
 def is_alarm_relevant(hit: Hit, threshold_percent: float, sample_size: int = MIN_SAMPLE_FOR_SCORE) -> bool:
@@ -342,6 +342,10 @@ def risk_assessment(ad, median, sample_size, enabled=True) -> tuple[int, list]:
     if underpriced:
         score += 1
         flags.append(f"Preis {price:.0f} EUR <= 60% unter Median ({median:.0f} EUR)")
+    title_norm = normalize_text(ad.title or "")
+    if any(k in title_norm for k in ("onlinesperre", "simlock", "netzgesperrt", "icloud-gesperrt")):
+        score += 1
+        flags.append("Onlinesperre/Simlock im Titel")
     desc = normalize_text(ad.description or "")
     if underpriced and any(f in desc for f in SCAM_REDFLAGS):
         score += 1

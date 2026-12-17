@@ -240,7 +240,16 @@ def get_price_stat_history_daily(conn: sqlite3.Connection, profile: str,
         " AND updated_at >= datetime('now', ?)"
         " GROUP BY day ORDER BY day ASC",
         (profile, f"-{days} days")).fetchall()
-    return [{"day": r["day"], "median": r["avg_median"], "n": r["n"]} for r in rows]
+    out = [{"day": r["day"], "median": r["avg_median"], "n": r["n"]} for r in rows]
+    if len(out) < 2:
+        # zu wenig Tage -> stuendlich über die letzten 24h, sonst sieht der Chart "keine Daten"
+        rows = conn.execute(
+            "SELECT substr(updated_at, 1, 13) AS hour, AVG(median) AS avg_median, COUNT(*) AS n"
+            " FROM price_stats WHERE profile = ? AND median IS NOT NULL"
+            " AND updated_at >= datetime('now', '-1 day')"
+            " GROUP BY hour ORDER BY hour ASC", (profile,)).fetchall()
+        out = [{"day": r["hour"], "median": r["avg_median"], "n": r["n"]} for r in rows]
+    return out
 
 
 def get_price_stat_history(conn: sqlite3.Connection, profile: str) -> list[sqlite3.Row]:

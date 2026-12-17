@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from . import db as db_module
-from .api import search_ads, search_ads_paged
+from .api import Ad, search_ads, search_ads_paged
 from .config import (BUNDESLAENDER, PAYLIVERY_MODES, PROGRAM_DIR, Config, SearchProfile,
                      bundled_file, load_config, resolve_data_dir, save_config,
                      seed_config_from_example, validate_config)
@@ -27,7 +27,7 @@ except ImportError:
 
 LOG_MAX_LINES = 200
 DEFAULT_CONFIG = PROGRAM_DIR / "config.ini"
-VERSION = "3.6.0"  # wird bei Releases gepflegt (Auto-Update-Check vergleicht damit)
+VERSION = "3.6.1"  # wird bei Releases gepflegt (Auto-Update-Check vergleicht damit)
 
 
 def deal_row_visible(row: dict, min_score: float | None, profile_filter: str, search: str,
@@ -431,9 +431,9 @@ class DealbotApp(ctk.CTk if ctk else object):
         table_frame.grid_rowconfigure(0, weight=1)
         columns = ("zeit", "online", "titel", "profil", "preis", "score", "gewinn", "risiko", "fb")
         self.deal_tree = ttk.Treeview(table_frame, columns=columns, show="headings")
-        for col, text, width in [("zeit", "Zeit", 90), ("online", "Online seit", 80), ("titel", "Titel", 180), ("profil", "Profil", 90),
-                                 ("preis", "Preis", 75), ("score", "Score", 55), ("gewinn", "EUR-Gewinn", 95),
-                                 ("risiko", "Risiko", 55), ("fb", "Notes", 60)]:
+        for col, text, width in [("zeit", "Zeit", 95), ("online", "Online seit", 90), ("titel", "Titel", 170), ("profil", "Profil", 95),
+                                 ("preis", "Preis", 80), ("score", "Score", 65), ("gewinn", "EUR-Gewinn", 105),
+                                 ("risiko", "Risiko", 65), ("fb", "Notes", 70)]:
             self.deal_tree.heading(col, text=text, command=lambda c=col: self._sort_deals(c))
             self._deal_col_widths = getattr(self, "_deal_col_widths", {})
             self._deal_col_widths[col] = width
@@ -512,11 +512,23 @@ class DealbotApp(ctk.CTk if ctk else object):
                 "score_val": score_val, "fb": "",
                 "gewinn": f"+{gewinn_val:.0f} €" if gewinn_val is not None else "-",
                 "gewinn_val": gewinn_val,
-                "risiko": 0, "risiko_txt": "⚠ weg" if gone else "",
+                "risiko": 0, "risiko_txt": "",
                 "bundesland": r["bundesland"] or "", "paylivery": "✓" if r["paylivery"] else "",
                 "paylivery_val": bool(r["paylivery"]),
                 "url": db_module.ad_url(r["ad_id"], r["title"], r["url"]), "ad_id": r["ad_id"],
             })
+        # Risiko + Notes (Feedback) nach dem Laden nachberechnen
+        from .monitor import risk_assessment
+        for r in self._deal_rows:
+            stat = db_module.get_price_stat(self.conn, r["profil"])
+            median = stat["median"] if stat else None
+            ss = stat["sample_size"] if stat else 0
+            ad_like = Ad(ad_id=r["ad_id"], title=r["titel"], price=r["preis_val"] if r["preis_val"] >= 0 else None,
+                         created=None, url=r["url"])
+            r["risiko"], flags = risk_assessment(ad_like, median, ss, enabled=self.cfg.scam_check_enabled)
+            r["risiko_txt"] = f"⚠{r['risiko']}" if r["risiko"] >= 1 else ""
+            fb = db_module.get_feedback_for_ad(self.conn, r["ad_id"])
+            r["fb"] = fb["verdict"] if fb else ""
         if self._deal_rows:
             self._render_deals()
 
@@ -907,7 +919,7 @@ class DealbotApp(ctk.CTk if ctk else object):
 
     def _build_stats_tab(self):
         top = ctk.CTkFrame(self.tab_stats)
-        top.pack(fill="x", padx=5, pady=5)
+        top.pack(fill="x", padx=5, pady=(10, 6))
         names = [p.name for p in self.cfg.profiles]
         self.stats_profile_var = ctk.StringVar(value=names[0] if names else "")
         ctk.CTkOptionMenu(top, values=names or ["-"], variable=self.stats_profile_var,
