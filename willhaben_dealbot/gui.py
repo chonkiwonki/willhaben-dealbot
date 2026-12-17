@@ -27,7 +27,7 @@ except ImportError:
 
 LOG_MAX_LINES = 200
 DEFAULT_CONFIG = PROGRAM_DIR / "config.ini"
-VERSION = "3.7.0"  # wird bei Releases gepflegt (Auto-Update-Check vergleicht damit)
+VERSION = "3.7.1"  # wird bei Releases gepflegt (Auto-Update-Check vergleicht damit)
 
 
 def deal_row_visible(row: dict, min_score: float | None, profile_filter: str, search: str,
@@ -418,11 +418,10 @@ class DealbotApp(ctk.CTk if ctk else object):
         ctk.CTkLabel(filter_bar, text="Score ab %:", font=self.base_font).pack(side="left", padx=(24, 6))
         self.filter_score_entry = ctk.CTkEntry(filter_bar, width=60, placeholder_text="0")
         self.filter_score_entry.pack(side="left", padx=4)
-        self.filter_score_entry.bind("<Return>", lambda _: self._render_deals())
-        ctk.CTkButton(filter_bar, text="Anwenden", width=80, height=28, corner_radius=8,
-                      command=self._render_deals).pack(side="left", padx=14)
+        self.filter_score_entry.bind("<KeyRelease>", lambda _: self._render_deals())
         ctk.CTkLabel(filter_bar, text="Suche:", font=self.base_font).pack(side="left", padx=(24, 6))
         self.filter_search_entry = ctk.CTkEntry(filter_bar, width=160, placeholder_text="Titel ...")
+        self.filter_search_entry.bind("<KeyRelease>", lambda _: self._render_deals())
         self.filter_search_entry.pack(side="left", padx=2)
         self.filter_search_entry.bind("<Return>", lambda _: self._render_deals())
         ctk.CTkButton(filter_bar, text="📄 CSV", height=28, width=70, corner_radius=8,
