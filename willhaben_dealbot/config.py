@@ -208,6 +208,10 @@ def load_config(path: str | Path) -> Config:
 
 
 def save_config(cfg: Config, path: str | Path) -> None:
+    import shutil
+    path = Path(path)
+    if path.exists():
+        shutil.copy2(path, path.with_suffix(path.suffix + ".bak"))  # Snapshot vor jedem Speichern
     parser = configparser.ConfigParser()
     parser["DEFAULT"] = {
         "ntfy_topic": cfg.ntfy_topic,

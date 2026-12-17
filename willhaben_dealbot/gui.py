@@ -27,6 +27,7 @@ except ImportError:
 
 LOG_MAX_LINES = 200
 DEFAULT_CONFIG = PROGRAM_DIR / "config.ini"
+VERSION = "3.5.0"  # wird bei Releases gepflegt (Auto-Update-Check vergleicht damit)
 
 
 def deal_row_visible(row: dict, min_score: float | None, profile_filter: str, search: str,
@@ -164,13 +165,33 @@ class DealbotApp(ctk.CTk if ctk else object):
         self._bind_shortcuts()
         self._restore_geometry()
         theme = db_module.get_state(self.conn, "theme") if hasattr(self, "conn") else None
-        if theme in ("dunkel", "hell"):
+        if theme in ("System", "dunkel", "hell"):
             self.theme_var.set(theme)
-            ctk.set_appearance_mode("dark" if theme == "dunkel" else "light")
+            ctk.set_appearance_mode({"System": "system", "dunkel": "dark", "hell": "light"}[theme])
+        else:
+            ctk.set_appearance_mode("system")  # Default: Windows-Theme folgen
         for problem in validate_config(self.cfg):
             self._log(f"⚠️ Config: {problem}")
         self._load_recent_deals()
         self._poll_queue()
+        threading.Thread(target=self._check_update, daemon=True).start()
+
+    def _check_update(self):
+        """Prueft GitHub auf neuere Release-Version (read-only, nie blockierend)."""
+        import json as _json, urllib.request as _rq
+        try:
+            req = _rq.Request("https://api.github.com/repos/chonkiwonki/willhaben-dealbot/releases/latest",
+                              headers={"User-Agent": "willhaben-dealbot/1.0"})
+            with _rq.urlopen(req, timeout=10) as r:
+                latest = _json.load(r)["tag_name"].lstrip("v")
+            current = VERSION
+            def key(v):
+                return tuple(int(x) for x in v.split(".") if x.isdigit())
+            if key(latest) > key(current):
+                self.out_queue.put(("log",
+                    f"🆕 Neue Version v{latest} verfügbar: https://github.com/chonkiwonki/willhaben-dealbot/releases/tag/v{latest}"))
+        except Exception:
+            pass  # offline/Fehler -> ignorieren
         self._tick_countdown()
         self._run_selftest()
         self._setup_tray()
@@ -330,8 +351,8 @@ class DealbotApp(ctk.CTk if ctk else object):
         theme_row = ctk.CTkFrame(scroll, fg_color="transparent")
         theme_row.pack(anchor="w", padx=16, pady=8)
         ctk.CTkLabel(theme_row, text="Theme:", font=self.base_font).pack(side="left", padx=(0, 6))
-        self.theme_var = ctk.StringVar(value="dunkel")
-        ctk.CTkOptionMenu(theme_row, values=["dunkel", "hell"], variable=self.theme_var,
+        self.theme_var = ctk.StringVar(value="System")
+        ctk.CTkOptionMenu(theme_row, values=["System", "dunkel", "hell"], variable=self.theme_var,
                           command=self._switch_theme).pack(side="left", padx=4)
         ctk.CTkButton(theme_row, text="💾 DB-Backup speichern", height=30, corner_radius=8,
                       command=self.backup_database).pack(side="left", padx=12)
@@ -398,9 +419,9 @@ class DealbotApp(ctk.CTk if ctk else object):
         table_frame.grid(row=2, column=0, sticky="nsew", padx=8, pady=4)
         table_frame.grid_columnconfigure(0, weight=1)
         table_frame.grid_rowconfigure(0, weight=1)
-        columns = ("zeit", "titel", "profil", "preis", "score", "gewinn", "risiko", "fb")
+        columns = ("zeit", "online", "titel", "profil", "preis", "score", "gewinn", "risiko", "fb")
         self.deal_tree = ttk.Treeview(table_frame, columns=columns, show="headings")
-        for col, text, width in [("zeit", "Zeit", 95), ("titel", "Titel", 200), ("profil", "Profil", 90),
+        for col, text, width in [("zeit", "Zeit", 90), ("online", "Online seit", 80), ("titel", "Titel", 180), ("profil", "Profil", 90),
                                  ("preis", "Preis", 75), ("score", "Score", 55), ("gewinn", "EUR-Gewinn", 95),
                                  ("risiko", "Risiko", 55), ("fb", "Notes", 60)]:
             self.deal_tree.heading(col, text=text, command=lambda c=col: self._sort_deals(c))
@@ -415,6 +436,7 @@ class DealbotApp(ctk.CTk if ctk else object):
         self.deal_tree.tag_configure("profit", foreground="#30d158")
         self.deal_tree.tag_configure("risk", foreground="#ff5f57")
         self.deal_tree.tag_configure("gone", foreground="#777777")
+        self.deal_tree.tag_configure("fresh", foreground="#30d158")
         self.active_filter_label = ctk.CTkLabel(filter_bar2, text="", font=ctk.CTkFont(size=11),
                                                 text_color="#ffcc66")
         self.active_filter_label.pack(side="left", padx=8)
@@ -458,7 +480,8 @@ class DealbotApp(ctk.CTk if ctk else object):
             gone = r["kind"] == "gone"
             self._deal_rows.append({
                 "gone": gone,
-                "zeit": zeit, "titel": r["title"] or f"Anzeige {r['ad_id']}", "profil": r["profile"],
+                "zeit": zeit, "online": "?", "online_val": 9999, "online_min": 9999,
+                "titel": r["title"] or f"Anzeige {r['ad_id']}", "profil": r["profile"],
                 "preis": f"{price:.2f} €" if price is not None else "k. A.",
                 "preis_val": price if price is not None else -1,
                 "score": "-", "score_val": None, "fb": "",
@@ -495,7 +518,7 @@ class DealbotApp(ctk.CTk if ctk else object):
                                     only_deals=bool(self.only_deals_var.get()),
                                     min_profit=self.cfg.min_expected_profit_eur)]
         key_fn = {
-            "zeit": lambda r: r["zeit"], "titel": lambda r: r["titel"],
+            "zeit": lambda r: r["zeit"], "online": lambda r: r["online_val"], "titel": lambda r: r["titel"],
             "profil": lambda r: r["profil"], "preis": lambda r: r["preis_val"],
             "score": lambda r: r["score_val"] if r["score_val"] is not None else -1,
             "gewinn": lambda r: r["gewinn_val"] if r["gewinn_val"] is not None else -1e9,
@@ -511,7 +534,9 @@ class DealbotApp(ctk.CTk if ctk else object):
                 tags.append("risk")
             if r.get("gone"):
                 tags.append("gone")
-            iid = self.deal_tree.insert("", "end", values=(r["zeit"], r["titel"], r["profil"],
+            elif r.get("online_min", 9999) < 60:
+                tags.append("fresh")  # frische Anzeige: verkauft sich am schnellsten
+            iid = self.deal_tree.insert("", "end", values=(r["zeit"], r["online"], r["titel"], r["profil"],
                                                            r["preis"], r["score"], r["gewinn"], r["risiko_txt"], r["fb"]),
                                         tags=tuple(tags))  # leeres Tupel ist ok, None wuerde werfen
             self.deal_urls[iid] = r["url"]
@@ -868,7 +893,7 @@ class DealbotApp(ctk.CTk if ctk else object):
         self._log("↺ Vollständiger Reset durchgeführt (DB geleert, Filter/Notifications zurückgesetzt).")
 
     def _switch_theme(self, mode):
-        ctk.set_appearance_mode("dark" if mode == "dunkel" else "light")
+        ctk.set_appearance_mode({"System": "system", "dunkel": "dark", "hell": "light"}[mode])
         try:
             self.conn  # state-Tabelle fuer Persistenz
             db_module.set_state(self.conn, "theme", mode)
@@ -1062,10 +1087,21 @@ class DealbotApp(ctk.CTk if ctk else object):
     def _add_deal_row(self, hit):
         now = vienna_now()
         zeit = now.strftime("%d.%m. %H:%M")
+        created = getattr(hit.ad, "created", None)
+        if created is not None:
+            try:
+                age_min = max(0, int((now - created).total_seconds() // 60))
+            except Exception:
+                age_min = 9999
+        else:
+            age_min = 9999
+        online = (f"{age_min // 60}h {age_min % 60}m" if age_min < 60 * 24
+                  else f"{age_min // 1440}d") if age_min < 9999 else "?"
         preis = f"{hit.ad.price:.2f} €" if hit.ad.price is not None else "k. A."
         score = f"{hit.deal_score:.0f} %" if hit.deal_score is not None else "-"
         self._deal_rows.append({
-            "zeit": zeit, "titel": hit.ad.title, "profil": hit.profile, "preis": preis,
+            "zeit": zeit, "online": online, "online_val": age_min, "online_min": age_min,
+            "titel": hit.ad.title, "profil": hit.profile, "preis": preis,
             "preis_val": hit.ad.price if hit.ad.price is not None else -1,
             "score": score, "score_val": hit.deal_score, "fb": "",
             "gewinn": f"+{hit.expected_profit:.0f} \u20ac" if getattr(hit, "expected_profit", None) is not None else "-",
@@ -1199,9 +1235,24 @@ class DealbotApp(ctk.CTk if ctk else object):
             mb = dbm.median_by_bundesland(self.conn, profile, bl)
             if mb is not None:
                 bl_median = f"   |   Median {bl}: {mb:.2f} EUR"
+        # Netto-Report: verkaufte Portfolio-Positionen diesen Monat
+        from .notify import VIENNA as _V
+        month_start = datetime.now(_V).replace(day=1, hour=0, minute=0, second=0).astimezone(timezone.utc)
+        row = self.conn.execute(
+            "SELECT COALESCE(SUM(netto),0) AS s, COUNT(*) AS n FROM portfolio"
+            " WHERE status LIKE 'verkauft%' AND verkauft_am >= ?",
+            (month_start.isoformat(),)).fetchone()
+        net_month = f"   |   Netto {datetime.now(_V).strftime('%m/%Y')}: {row['s']:.0f} EUR ({row['n']} Verkäufe)"
+        # beste Kauf-Zeiten (Top-3 Stunden der Events, letzte 30 Tage)
+        since30 = db_module.utcnow() - timedelta(days=30)
+        hours = self.conn.execute(
+            "SELECT CAST(substr(created_at, 12, 2) AS INTEGER) AS h, COUNT(*) AS n FROM events"
+            " WHERE kind IN ('new','price_drop') AND created_at >= ? GROUP BY h ORDER BY n DESC LIMIT 3",
+            (since30.isoformat(),)).fetchall()
+        best_hours = f"   |   beste Zeiten: {', '.join(f'{h[chr(104)]}:00 ({h[chr(110)]})' for h in hours)}" if hours else ""
         self.counter_label.configure(
-            text=f"Deals heute: {deals_today}   |   aktive Profile: {active}/{len(self.cfg.profiles)}"
-                 f"{trend}{bl_median}")
+            text=f"Deals heute: {deals_today}   |   aktiv: {active}/{len(self.cfg.profiles)}"
+                 f"{trend}{bl_median}{net_month}{best_hours}")
         self._update_calibration()
         self._draw_chart()
         self.after(15000, self._refresh_stats)
@@ -1218,7 +1269,9 @@ class DealbotApp(ctk.CTk if ctk else object):
             real = stats.get("echter_deal", 0) + stats.get("gekauft", 0)
             quote = real / total
             hint = calibration_hint(real, total, threshold=p.deal_threshold_percent)
-            lines.append(f"{p.name}: {real}/{total} echte Deals ({quote:.0%}) - {hint}")
+            lines.append((quote, f"{p.name}: {real}/{total} echte Deals ({quote:.0%}) - {hint}"))
+        lines.sort(key=lambda t: t[0], reverse=True)  # bestes Profil zuerst
+        lines = [t[1] for t in lines]
         self.calibration_label.configure(
             text="Kalibrierung (letzte 30 Tage):\n" + ("\n".join(lines) if lines else "noch kein Feedback vorhanden"))
 

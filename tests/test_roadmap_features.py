@@ -104,3 +104,23 @@ def test_count_events_since_excludes_gone_by_default(conn, now):
     from datetime import timedelta
     assert db_module.count_events_since(conn, now - timedelta(hours=1)) == 2  # gone zaehlt nicht
     assert db_module.count_events_since(conn, now - timedelta(hours=1), kinds=None) == 3
+
+
+def test_save_config_creates_backup(tmp_path):
+    from willhaben_dealbot.config import Config, save_config, load_config
+    path = tmp_path / "config.ini"
+    save_config(Config(), path)
+    save_config(Config(min_interval_seconds=30), path)
+    bak = tmp_path / "config.ini.bak"
+    assert bak.exists()
+    assert load_config(bak).min_interval_seconds == 60  # alte Version im Backup
+
+
+def test_daily_history_aggregation(conn):
+    now = db_module.utcnow()  # SQL-Filter nutzt datetime('now') -> echtes Datum noetig
+    for d in range(3):
+        for h in range(4):
+            db_module.insert_price_stat(conn, "p1", 100.0 + d * 10 + h, 20, now - timedelta(days=d, hours=h))
+    daily = db_module.get_price_stat_history_daily(conn, "p1", days=30)
+    assert len(daily) == 3
+    assert all(r["n"] == 4 for r in daily)

@@ -218,6 +218,19 @@ def get_price_stat(conn: sqlite3.Connection, profile: str) -> sqlite3.Row | None
     ).fetchone()
 
 
+def get_price_stat_history_daily(conn: sqlite3.Connection, profile: str,
+                                 days: int = 30) -> list[dict]:
+    """Ø-Median pro Tag (letzte N Tage) - geglaettet, sonst ist der Chart ein Zickzack
+    aus hunderten Scan-Punkten."""
+    rows = conn.execute(
+        "SELECT substr(updated_at, 1, 10) AS day, AVG(median) AS avg_median, COUNT(*) AS n"
+        " FROM price_stats WHERE profile = ? AND median IS NOT NULL"
+        " AND updated_at >= datetime('now', ?)"
+        " GROUP BY day ORDER BY day ASC",
+        (profile, f"-{days} days")).fetchall()
+    return [{"day": r["day"], "median": r["avg_median"], "n": r["n"]} for r in rows]
+
+
 def get_price_stat_history(conn: sqlite3.Connection, profile: str) -> list[sqlite3.Row]:
     return conn.execute(
         "SELECT updated_at, median, sample_size FROM price_stats WHERE profile = ?"
