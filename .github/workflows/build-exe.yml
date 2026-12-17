@@ -21,8 +21,8 @@ jobs:
           python-version: "3.12"
 
       - name: Version aus Tag schreiben
-        shell: pwsh
-        run: 'New-Item -ItemType Directory -Force willhaben_dealbot | Out-Null; "VERSION = \"${{ github.ref_name }}\"".Replace("v","") | Set-Content willhaben_dealbot/_version.py -Encoding utf8'
+        shell: bash
+        run: echo "VERSION = \"${GITHUB_REF_NAME#v}\"" > willhaben_dealbot/_version.py
 
       - name: Abhängigkeiten installieren
         run: pip install -r requirements.txt
