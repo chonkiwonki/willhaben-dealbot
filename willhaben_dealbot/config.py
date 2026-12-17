@@ -123,6 +123,17 @@ def validate_config(cfg: Config) -> list[str]:
     return problems
 
 
+# Bekannte Keyword-Erweiterungen fuer bestehende Configs (alte Fassungen matchten zu wenig)
+KEYWORD_UPGRADES = {
+    "PlayStation 5": "PlayStation 5, PS5, PS 5",
+    "Nintendo Switch OLED, Steam Deck": "Nintendo Switch OLED, Switch OLED, Steam Deck, Nintendo Switch",
+}
+
+
+def _upgrade_keywords(kw: str) -> str:
+    return KEYWORD_UPGRADES.get(kw.strip(), kw)
+
+
 def load_example_profiles(path: str | Path | None = None) -> list[SearchProfile]:
     return load_config(path or bundled_file("config.example.ini")).profiles
 
@@ -149,6 +160,7 @@ def _parse_keyword_list(raw: str) -> list[str]:
 
 
 def load_config(path: str | Path) -> Config:
+    # Keyword-Upgrade fuer bestehende Configs
     path = Path(path)
     if not path.is_file():
         raise FileNotFoundError(
@@ -190,7 +202,7 @@ def load_config(path: str | Path) -> Config:
         name = section.split(":", 1)[1].strip()
         profile = SearchProfile(
             name=name,
-            keywords=opts.get("keywords", "").strip(),
+            keywords=_upgrade_keywords(opts.get("keywords", "").strip()),
             category_id=opts.get("category_id", "").strip(),
             category_path=opts.get("category_path", "").strip(),
             price_min=_parse_optional_float(opts.get("price_min", "")),

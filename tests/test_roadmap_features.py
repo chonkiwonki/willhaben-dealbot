@@ -213,3 +213,11 @@ def test_keywords_or_alternatives():
     assert monitor.keyword_in_title("PlayStation 5, PS5", "PlayStation 5 Disc") is True
     assert monitor.keyword_in_title("PlayStation 5, PS5", "Xbox Series X") is False
     assert monitor.keyword_in_title("iPhone 14 Pro", "iPhone 14 Pro Max") is True
+
+
+def test_keyword_upgrade_on_load(tmp_path):
+    from willhaben_dealbot.config import load_config
+    p = tmp_path / "c.ini"
+    p.write_text("[DEFAULT]\nmin_interval_seconds = 60\n\n[search:ps5]\nkeywords = PlayStation 5\n", encoding="utf-8")
+    cfg = load_config(p)
+    assert cfg.profiles[0].keywords == "PlayStation 5, PS5, PS 5"  # alte Config wird erweitert
