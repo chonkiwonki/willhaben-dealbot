@@ -71,7 +71,7 @@ def test_example_profiles_import():
     assert (tm.price_min, tm.price_max) == (550.0, 1000.0)
     assert tm.deal_threshold_percent == 25.0
     assert "cook-key" in tm.exclude_keywords
-    assert profiles["iphone13"].category_id == "2722"
+    assert profiles["iphone14"].category_path == "smartphones-handys-2722"
     assert profiles["lego_technic"].deal_threshold_percent == 40.0
 
 
