@@ -551,8 +551,8 @@ class DealbotApp(ctk.CTk if ctk else object):
             fb = db_module.get_feedback_for_ad(self.conn, r["ad_id"])
             r["fb"] = fb["verdict"] if fb else ""
             prob = buy_probability(self.conn, r["profil"], db_module.utcnow())
-            r["kauf"] = f"{prob:.0%}"
-            r["kauf_val"] = prob
+            r["kauf"] = f"{prob:.0%}" if prob is not None else "-"
+            r["kauf_val"] = prob if prob is not None else -1.0
         if self._deal_rows:
             self._render_deals()
 
@@ -1346,8 +1346,8 @@ class DealbotApp(ctk.CTk if ctk else object):
         prob = buy_probability(self.conn, hit.profile, now)
         for r in self._deal_rows:
             if r["ad_id"] == hit.ad.ad_id:
-                r["kauf"] = f"{prob:.0%}"
-                r["kauf_val"] = prob
+                r["kauf"] = f"{prob:.0%}" if prob is not None else "-"
+                r["kauf_val"] = prob if prob is not None else -1.0
         self._log(f"🎯 Neuer Treffer [{hit.profile}] ({hit.kind}): {hit.ad.title[:60]} | {preis} | Score {score}")
 
     def _alert_feedback(self):

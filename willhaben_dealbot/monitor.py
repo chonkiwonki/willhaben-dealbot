@@ -278,14 +278,14 @@ def median_trend(conn, profile_name: str, now: datetime) -> tuple[float | None, 
     return _median(7), _median(30)
 
 
-def buy_probability(conn, profile_name: str, now: datetime, default: float = 0.5) -> float:
+def buy_probability(conn, profile_name: str, now: datetime) -> float | None:
     """Kaufwahrscheinlichkeit 0-1 aus Feedback der letzten 30 Tage (echter_deal+gekauft/gesamt).
-    Ohne Feedback: neutraler Default."""
+    None = noch nicht genug Feedback -> GUI zeigt '-' statt einesfantastischen 50%-Defaults."""
     since = now - timedelta(days=30)
     stats = db_module.feedback_stats_since(conn, profile_name, since)
     total = sum(stats.values())
     if total < 4:
-        return default
+        return None
     real = stats.get("echter_deal", 0) + stats.get("gekauft", 0)
     return real / total
 

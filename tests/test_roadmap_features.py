@@ -192,7 +192,7 @@ def test_buy_probability_from_feedback(conn, now):
         db_module.record_feedback(conn, f"a{i}", "p1", "echter_deal" if i < 7 else "kein_deal",
                                   None, now - timedelta(days=5))
     assert abs(monitor.buy_probability(conn, "p1", now) - 0.7) < 0.01
-    assert monitor.buy_probability(conn, "unbekannt", now) == 0.5  # Default ohne Feedback
+    assert monitor.buy_probability(conn, "unbekannt", now) is None  # kein Feedback -> None ("-")
 
 
 def test_health_state_after_run(conn, now):
