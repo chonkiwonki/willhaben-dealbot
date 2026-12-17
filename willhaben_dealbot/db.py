@@ -15,7 +15,8 @@ CREATE TABLE IF NOT EXISTS ads (
     last_seen TEXT NOT NULL,
     last_alert TEXT,
     bundesland TEXT,
-    paylivery INTEGER
+    paylivery INTEGER,
+    url TEXT
 );
 CREATE TABLE IF NOT EXISTS price_stats (
     profile TEXT NOT NULL,
@@ -57,7 +58,7 @@ CREATE INDEX IF NOT EXISTS idx_price_stats_profile ON price_stats(profile, updat
 CREATE INDEX IF NOT EXISTS idx_feedback_ad ON deal_feedback(ad_id);
 """
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 CLEANUP_DAYS = 90
 
 
@@ -67,6 +68,9 @@ def utcnow() -> datetime:
 
 def migrate(conn: sqlite3.Connection) -> None:
     version = conn.execute("PRAGMA user_version").fetchone()[0]
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(ads)").fetchall()}
+    if "url" not in cols:
+        conn.execute("ALTER TABLE ads ADD COLUMN url TEXT")
     if version < SCHEMA_VERSION:
         conn.executescript(SCHEMA)
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
@@ -153,9 +157,10 @@ def insert_ad(conn: sqlite3.Connection, ad, profile: str, now: datetime, commit:
     created_iso = ad.created.isoformat() if ad.created else None
     conn.execute(
         "INSERT OR IGNORE INTO ads (ad_id, profile, title, price, created, last_price, first_seen,"
-        " last_seen, bundesland, paylivery) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        " last_seen, bundesland, paylivery, url) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (ad.ad_id, profile, ad.title, ad.price, created_iso, ad.price, now_iso, now_iso,
-         getattr(ad, "bundesland", "") or "", 1 if getattr(ad, "paylivery", False) else 0),
+         getattr(ad, "bundesland", "") or "", 1 if getattr(ad, "paylivery", False) else 0,
+         getattr(ad, "url", "") or ""),
     )
     if commit:
         conn.commit()
@@ -408,3 +413,16 @@ def median_by_bundesland(conn: sqlite3.Connection, profile: str, bundesland: str
     prices = [r["price"] for r in rows]
     import statistics
     return statistics.median(prices) if prices else None
+
+
+def ad_url(ad_id: str, title: str | None = None, stored_url: str | None = None) -> str:
+    """Korrekte willhaben-URL: gespeicherte URL, sonst Slug aus Titel + ID
+    (reine /iad/<id>-Links ohne Slug sind ungueltig)."""
+    if stored_url and stored_url.startswith("http"):
+        return stored_url
+    import re
+    if title:
+        slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:60]
+        if slug:
+            return f"https://www.willhaben.at/iad/{slug}-{ad_id}/"
+    return f"https://www.willhaben.at/iad/{ad_id}/"

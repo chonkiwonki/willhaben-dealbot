@@ -124,3 +124,23 @@ def test_daily_history_aggregation(conn):
     daily = db_module.get_price_stat_history_daily(conn, "p1", days=30)
     assert len(daily) == 3
     assert all(r["n"] == 4 for r in daily)
+
+
+def test_ad_url_uses_stored_or_slug():
+    from willhaben_dealbot.db import ad_url
+    assert ad_url("123", stored_url="https://www.willhaben.at/iad/iphone-14-123/") == \
+        "https://www.willhaben.at/iad/iphone-14-123/"
+    u = ad_url("1121148988", "iPhone 14 Pro 128GB")
+    assert u == "https://www.willhaben.at/iad/iphone-14-pro-128gb-1121148988/"
+    assert ad_url("1", None, None) == "https://www.willhaben.at/iad/1/"
+
+
+def test_ads_url_column_persisted(tmp_path):
+    conn = db_module.connect(str(tmp_path / "t.db"))
+    db_module.migrate(conn)
+    a = _ad("9")
+    a = Ad(ad_id="9", title="iPhone 14", price=300.0, created=NOW,
+           url="https://www.willhaben.at/iad/iphone-14-9/")
+    db_module.insert_ad(conn, a, "p1", NOW)
+    row = db_module.get_ad(conn, "9")
+    assert row["url"] == "https://www.willhaben.at/iad/iphone-14-9/"

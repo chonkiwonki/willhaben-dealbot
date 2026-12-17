@@ -27,7 +27,7 @@ except ImportError:
 
 LOG_MAX_LINES = 200
 DEFAULT_CONFIG = PROGRAM_DIR / "config.ini"
-VERSION = "3.5.3"  # wird bei Releases gepflegt (Auto-Update-Check vergleicht damit)
+VERSION = "3.5.4"  # wird bei Releases gepflegt (Auto-Update-Check vergleicht damit)
 
 
 def deal_row_visible(row: dict, min_score: float | None, profile_filter: str, search: str,
@@ -473,7 +473,7 @@ class DealbotApp(ctk.CTk if ctk else object):
         cutoff = (db_module.utcnow() - timedelta(hours=max_age_hours)).isoformat()
         rows = self.conn.execute(
             "SELECT e.ad_id, e.profile, e.kind, e.price, e.old_price, e.created_at, a.title,"
-            " a.bundesland, a.paylivery, a.created FROM events e"
+            " a.bundesland, a.paylivery, a.created, a.url FROM events e"
             " JOIN ads a ON a.ad_id = e.ad_id"
             " WHERE e.kind IN ('new','price_drop') AND e.created_at >= ?"
             " AND a.last_seen >= ? AND a.title IS NOT NULL"
@@ -499,7 +499,7 @@ class DealbotApp(ctk.CTk if ctk else object):
                 "risiko": 0, "risiko_txt": "⚠ weg" if gone else "",
                 "bundesland": r["bundesland"] or "", "paylivery": "✓" if r["paylivery"] else "",
                 "paylivery_val": bool(r["paylivery"]),
-                "url": f"https://www.willhaben.at/iad/{r['ad_id']}", "ad_id": r["ad_id"],
+                "url": db_module.ad_url(r["ad_id"], r["title"], r["url"]), "ad_id": r["ad_id"],
             })
         if self._deal_rows:
             self._render_deals()
@@ -1149,7 +1149,7 @@ class DealbotApp(ctk.CTk if ctk else object):
             "bundesland": getattr(hit.ad, "bundesland", "") or "",
             "paylivery": "\u2713" if getattr(hit.ad, "paylivery", False) else "",
             "paylivery_val": bool(getattr(hit.ad, "paylivery", False)),
-            "url": hit.ad.url, "ad_id": hit.ad.ad_id,
+            "url": db_module.ad_url(hit.ad.ad_id, hit.ad.title, getattr(hit.ad, "url", None)), "ad_id": hit.ad.ad_id,
         })
         if len(self._deal_rows) > 2000:
             self._deal_rows = self._deal_rows[-2000:]
