@@ -221,3 +221,9 @@ def test_keyword_upgrade_on_load(tmp_path):
     p.write_text("[DEFAULT]\nmin_interval_seconds = 60\n\n[search:ps5]\nkeywords = PlayStation 5\n", encoding="utf-8")
     cfg = load_config(p)
     assert cfg.profiles[0].keywords == "PlayStation 5, PS5, PS 5"  # alte Config wird erweitert
+
+
+def test_watchlist_hit_is_alarm_relevant():
+    from willhaben_dealbot.monitor import Hit, is_alarm_relevant
+    h = Hit(kind="watchlist", ad=_ad("1"), profile="p1")  # kein Score -> muss trotzdem alarmieren
+    assert is_alarm_relevant(h, 35.0, sample_size=1) is True

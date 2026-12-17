@@ -149,10 +149,10 @@ MIN_SAMPLE_FOR_SCORE = 8  # Median aus <20 Anzeigen ist nicht belastbar -> Score
 
 
 def is_alarm_relevant(hit: Hit, threshold_percent: float, sample_size: int = MIN_SAMPLE_FOR_SCORE) -> bool:
+    if hit.kind in ("price_drop", "watchlist"):
+        return True  # eigener Preis-Alarm / Preissenkung, unabhaengig vom Score-Sample
     if sample_size < MIN_SAMPLE_FOR_SCORE:
         return False  # zu wenig Daten fuer belastbaren Score
-    if hit.kind == "price_drop":
-        return True
     return hit.deal_score is not None and hit.deal_score >= threshold_percent
 
 

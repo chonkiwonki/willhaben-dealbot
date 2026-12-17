@@ -344,7 +344,7 @@ def portfolio_rows(conn: sqlite3.Connection) -> list[dict]:
     """Alle gekauften Deals mit Verkaufsdaten; Netto = sold - buy - fees; Haltedauer in Tagen."""
     rows = conn.execute(
         "SELECT f.ad_id, f.profile, f.buy_price, f.created_at, f.sold_price, f.sold_date,"
-        " f.listed_date, f.fees_eur, a.title FROM deal_feedback f"
+        " f.listed_date, f.fees_eur, a.title, a.url FROM deal_feedback f"
         " LEFT JOIN ads a ON a.ad_id = f.ad_id"
         " WHERE f.verdict = 'gekauft' ORDER BY f.created_at DESC").fetchall()
     out = []
@@ -364,8 +364,9 @@ def portfolio_rows(conn: sqlite3.Connection) -> list[dict]:
             except (ValueError, TypeError):
                 hold_days = None
         out.append({
-            "ad_id": r["ad_id"], "profile": r["profile"], "title": r["title"] or "",
-            "url": f"https://www.willhaben.at/iad/{r['ad_id']}", "buy_price": r["buy_price"],
+            "ad_id": r["ad_id"], "profile": r["profile"],
+            "title": r["title"] or f"Anzeige {r['ad_id']}",
+            "url": ad_url(r["ad_id"], r["title"], r["url"]), "buy_price": r["buy_price"],
             "created_at": r["created_at"],
             "sold_price": r["sold_price"], "sold_date": r["sold_date"],
             "listed_date": r["listed_date"], "fees": r["fees_eur"] or 0.0,

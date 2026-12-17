@@ -97,7 +97,7 @@ def test_is_alarm_relevant():
     assert is_alarm_relevant(Hit(kind="new", ad=ad, profile="p", deal_score=10.0), 35.0, sample_size=25) is False
     assert is_alarm_relevant(Hit(kind="new", ad=ad, profile="p", deal_score=None), 35.0, sample_size=25) is False
     # sample_size < 20: nie alarmieren, egal welcher Score
-    assert is_alarm_relevant(Hit(kind="price_drop", ad=ad, profile="p"), 35.0, sample_size=2) is False
+    assert is_alarm_relevant(Hit(kind="price_drop", ad=ad, profile="p"), 35.0, sample_size=2) is True  # Preissenkung alarmiert auch bei kleinem Sample
     assert is_alarm_relevant(Hit(kind="new", ad=ad, profile="p", deal_score=90.0), 0.0, sample_size=2) is False
 
 

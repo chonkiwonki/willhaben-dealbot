@@ -839,7 +839,9 @@ class DealbotApp(ctk.CTk if ctk else object):
         except ValueError:
             # noch kein "Gekauft" mit Kaufpreis -> jetzt nachtragen
             ad = dbm.get_ad(self.conn, row["ad_id"])
-            buy = sd.askstring("Gekauft", "Kaufpreis (EUR) – wird als Gekauft vorgemerkt:", parent=self)
+            default_buy = f"{ad['price']:.2f}" if ad and ad["price"] else ""
+            buy = sd.askstring("Gekauft", "Kaufpreis (EUR) – wird als Gekauft vorgemerkt:",
+                               parent=self, initialvalue=default_buy)
             try:
                 buy_price = float(buy.replace(",", ".")) if buy else None
             except ValueError:
@@ -896,6 +898,7 @@ class DealbotApp(ctk.CTk if ctk else object):
         sb.grid(row=0, column=1, sticky="ns", pady=6, padx=(0, 6))
         self.portfolio_tree.tag_configure("plus", foreground="#30d158")
         self.portfolio_tree.tag_configure("minus", foreground="#ff5f57")
+        self.portfolio_tree.tag_configure("sold", foreground="#30d158")  # verkauft = gruen
 
     def _refresh_portfolio(self):
         from . import db as dbm
@@ -910,7 +913,9 @@ class DealbotApp(ctk.CTk if ctk else object):
         self.portfolio_tree.delete(*self.portfolio_tree.get_children())
         for r in rows:
             net = f"{r['net']:+.2f}" if r["net"] is not None else "-"
-            if r["net"] is not None:
+            if r["status"] == "verkauft":
+                tags = ("sold",) + (("plus",) if (r["net"] or 0) >= 0 else ("minus",))
+            elif r["net"] is not None:
                 tags = ("plus",) if r["net"] >= 0 else ("minus",)
             else:
                 tags = ()
@@ -1088,7 +1093,7 @@ class DealbotApp(ctk.CTk if ctk else object):
                                      "- Filter auf Alle/egal, Benachrichtigungen aus", parent=self):
             return
         from . import db as dbm
-        for table in ("ads", "events", "price_stats", "deal_feedback", "state"):
+        for table in ("ads", "events", "price_stats", "deal_feedback", "state", "watchlist"):
             self.conn.execute(f"DELETE FROM {table}")
         self.conn.commit()
         self._deal_rows = []
@@ -1510,7 +1515,7 @@ class DealbotApp(ctk.CTk if ctk else object):
             return
         rows = self.conn.execute(
             "SELECT title, price FROM ads WHERE profile = ? AND price IS NOT NULL AND price > 0"
-            " ORDER BY last_seen DESC LIMIT 60", (profile,)).fetchall()
+            " ORDER BY last_seen DESC LIMIT 500", (profile,)).fetchall()
         prices = [r["price"] for r in rows]
         if prices:
             import statistics
