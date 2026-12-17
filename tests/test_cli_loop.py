@@ -41,7 +41,8 @@ def test_profile_prices_limit_uses_recent_window(tmp_path):
                 created=now, url="https://www.willhaben.at/iad/x")
         db_module.insert_ad(conn, ad, "p1", now)
     # Preise aelterer Anzeigen aendern -> ohne Limit zaehlt alles, mit Limit nur neueste 10
-    db_module.update_price(conn, "0", 1.0, now)  # 1.0 ist jetzt "neuester" Preis? last_seen gleich...
+    from datetime import timedelta
+    db_module.update_price(conn, "0", 1.0, now + timedelta(seconds=1))  # eindeutiger, neuerer last_seen
     all_prices = db_module.profile_prices(conn, "p1")
     limited = db_module.profile_prices(conn, "p1", limit=10)
     assert len(all_prices) == 50

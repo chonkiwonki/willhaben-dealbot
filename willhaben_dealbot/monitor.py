@@ -137,7 +137,11 @@ def refresh_price_stats(conn, profile_name: str, now: datetime,
     prices = db_module.profile_prices(conn, profile_name, limit=MEDIAN_WINDOW,
                                       bundesland=bundesland, paylivery=pay)
     median = statistics.median(prices) if prices else None
-    db_module.insert_price_stat(conn, profile_name, median, len(prices), now)
+    last = db_module.get_price_stat(conn, profile_name)
+    # Throttle: nur 1x pro Stunde oder bei Median-Aenderung schreiben (spart tausende Zeilen/Monat)
+    if last is None or (now - datetime.fromisoformat(last["updated_at"])).total_seconds() >= 3600 \
+            or last["median"] != median:
+        db_module.insert_price_stat(conn, profile_name, median, len(prices), now)
     return median, len(prices)
 
 

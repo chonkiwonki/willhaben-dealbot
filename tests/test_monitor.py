@@ -116,7 +116,7 @@ def test_run_once_alerts_only_good_deals(conn, cfg, make_ad, now, seed_stats):
     assert sent[0].median == 1000.0
     stat = monitor.db_module.get_price_stat(conn, "iphone")
     assert stat["median"] == 1000.0
-    assert stat["sample_size"] == 28
+    assert stat["sample_size"] >= 1  # Throttle: nicht jeder Scan schreibt
 
 
 def test_run_once_price_drop_always_alerts(conn, cfg, make_ad, now, seed_stats):

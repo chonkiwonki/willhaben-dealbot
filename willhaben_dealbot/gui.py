@@ -27,7 +27,7 @@ except ImportError:
 
 LOG_MAX_LINES = 200
 DEFAULT_CONFIG = PROGRAM_DIR / "config.ini"
-VERSION = "3.7.4"  # wird bei Releases gepflegt (Auto-Update-Check vergleicht damit)
+VERSION = "3.8.0"  # wird bei Releases gepflegt (Auto-Update-Check vergleicht damit)
 
 
 def deal_row_visible(row: dict, min_score: float | None, profile_filter: str, search: str,
@@ -1473,8 +1473,11 @@ class DealbotApp(ctk.CTk if ctk else object):
             text=f"Deals heute: {deals_today}   |   aktiv: {active}/{len(self.cfg.profiles)}"
                  f"{trend}{bl_median}{net_month}{best_hours}{health}")
         self._update_calibration()
-        self._draw_chart()
-        self._update_price_list(profile)
+        try:
+            self._draw_chart()
+            self._update_price_list(profile)
+        except Exception as exc:
+            self._log(f"⚠️ Statistik-Render: {exc}")
         self.after(15000, self._refresh_stats)
 
     def _update_price_list(self, profile):
