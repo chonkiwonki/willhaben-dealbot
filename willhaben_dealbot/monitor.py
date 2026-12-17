@@ -47,14 +47,18 @@ def matches_excludes(text: str, exclude_keywords: list[str]) -> bool:
 
 
 def keyword_in_title(keywords: str, title: str) -> bool:
-    """Titel-Relevanz: Keyword (Phrase oder alle Wörter) muss im TITEL vorkommen."""
-    kw = normalize_text(keywords).strip()
+    """Titel-Relevanz: Alternativen per Komma/Semikolon (ODER), je Alternative Phrase
+    oder alle Wörter. Z. B. 'PlayStation 5, PS5' matcht 'PS5 Slim' UND 'PlayStation 5'."""
     t = normalize_text(title)
-    if not kw:
-        return True
-    if kw in t:
-        return True
-    return all(word in t for word in kw.split())
+    for alt in normalize_text(keywords).replace(";", ",").split(","):
+        alt = alt.strip()
+        if not alt:
+            continue
+        if alt in t:
+            return True
+        if all(word in t for word in alt.split()):
+            return True
+    return False if keywords.strip() else True
 
 
 def in_price_range(price: float | None, price_min: float | None, price_max: float | None) -> bool:

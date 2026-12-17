@@ -205,3 +205,11 @@ def test_dup_key():
     from willhaben_dealbot.gui import DealbotApp
     assert DealbotApp._dup_key("iPhone 14 Pro 128GB!", 450.0) == DealbotApp._dup_key("iphone 14 pro 128gb", 455.0)
     assert DealbotApp._dup_key("iPhone 14", 450.0) != DealbotApp._dup_key("iPhone 15", 450.0)
+
+
+def test_keywords_or_alternatives():
+    # Komma = ODER: 'PS5' matcht allein, 'PlayStation 5' auch - NICHT beides gleichzeitig
+    assert monitor.keyword_in_title("PlayStation 5, PS5", "PS5 Slim gebraucht") is True
+    assert monitor.keyword_in_title("PlayStation 5, PS5", "PlayStation 5 Disc") is True
+    assert monitor.keyword_in_title("PlayStation 5, PS5", "Xbox Series X") is False
+    assert monitor.keyword_in_title("iPhone 14 Pro", "iPhone 14 Pro Max") is True

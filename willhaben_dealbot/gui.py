@@ -27,7 +27,7 @@ except ImportError:
 
 LOG_MAX_LINES = 200
 DEFAULT_CONFIG = PROGRAM_DIR / "config.ini"
-VERSION = "3.7.1"  # wird bei Releases gepflegt (Auto-Update-Check vergleicht damit)
+VERSION = "3.7.2"  # wird bei Releases gepflegt (Auto-Update-Check vergleicht damit)
 
 
 def deal_row_visible(row: dict, min_score: float | None, profile_filter: str, search: str,
@@ -372,6 +372,8 @@ class DealbotApp(ctk.CTk if ctk else object):
                       command=self.backup_database).pack(side="left", padx=12)
 
     def _show_tab(self, key):
+        if key == "stats":
+            self._refresh_stats()  # sofort aktualisieren beim Wechsel
         frames = {"deals": self.tab_deals, "profiles": self.tab_profiles,
                   "portfolio": self.tab_portfolio, "stats": self.tab_stats,
                   "settings": self.tab_settings}
@@ -980,9 +982,17 @@ class DealbotApp(ctk.CTk if ctk else object):
         self.calibration_label = ctk.CTkLabel(self.tab_stats, text="", font=ctk.CTkFont(size=12),
                                               text_color="#ffcc66", wraplength=760, justify="left")
         self.calibration_label.pack(fill="x", padx=10, pady=(0, 6))
-        self.chart_canvas = ctk.CTkCanvas(self.tab_stats, bg="#212121", highlightthickness=1,
+        bottom = ctk.CTkFrame(self.tab_stats, fg_color="transparent")
+        bottom.pack(fill="both", expand=True, padx=5, pady=5)
+        self.chart_canvas = ctk.CTkCanvas(bottom, bg="#212121", highlightthickness=1,
                                          highlightbackground="#3a3a3a")
-        self.chart_canvas.pack(fill="both", expand=True, padx=5, pady=5)
+        self.chart_canvas.pack(side="left", fill="both", expand=True, padx=(0, 5))
+        right = ctk.CTkFrame(bottom, width=340, corner_radius=10)
+        right.pack(side="right", fill="y", padx=(5, 0))
+        right.pack_propagate(False)
+        ctk.CTkLabel(right, text="Alle Preise (aktuell)", font=ctk.CTkFont(size=13, weight="bold")).pack(anchor="w", padx=8, pady=(6, 2))
+        self.price_list_box = ctk.CTkTextbox(right, font=self.mono_font, width=330)
+        self.price_list_box.pack(fill="both", expand=True, padx=8, pady=(0, 6))
         self.after(300, self._refresh_stats)
 
     def _bind_shortcuts(self):
@@ -1450,7 +1460,33 @@ class DealbotApp(ctk.CTk if ctk else object):
                  f"{trend}{bl_median}{net_month}{best_hours}{health}")
         self._update_calibration()
         self._draw_chart()
+        self._update_price_list(profile)
         self.after(15000, self._refresh_stats)
+
+    def _update_price_list(self, profile):
+        """Alle aktuellen Preise des Profils + Durchschnitt/Median."""
+        if not hasattr(self, "price_list_box"):
+            return
+        self.price_list_box.configure(state="normal")
+        self.price_list_box.delete("1.0", "end")
+        if not profile or profile == "-":
+            self.price_list_box.configure(state="disabled")
+            return
+        rows = self.conn.execute(
+            "SELECT title, price FROM ads WHERE profile = ? AND price IS NOT NULL AND price > 0"
+            " ORDER BY last_seen DESC LIMIT 60", (profile,)).fetchall()
+        prices = [r["price"] for r in rows]
+        if prices:
+            import statistics
+            avg = sum(prices) / len(prices)
+            med = statistics.median(prices)
+            head = f"\u00d8 Durchschnitt: {avg:.2f} EUR | Median: {med:.2f} EUR | {len(prices)} Anzeigen\n\n"
+            self.price_list_box.insert("end", head)
+            for r in rows:
+                self.price_list_box.insert("end", f"{r['price']:>8.2f} EUR  {r['title'][:60]}\n")
+        else:
+            self.price_list_box.insert("end", "Noch keine Preisdaten f\u00fcr dieses Profil.")
+        self.price_list_box.configure(state="disabled")
 
     def _update_calibration(self):
         """Trefferquote (echte Deals / Feedback) der letzten 30 Tage je Profil + Hinweis."""
