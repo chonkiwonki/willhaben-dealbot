@@ -27,7 +27,7 @@ except ImportError:
 
 LOG_MAX_LINES = 200
 DEFAULT_CONFIG = PROGRAM_DIR / "config.ini"
-VERSION = "3.7.2"  # wird bei Releases gepflegt (Auto-Update-Check vergleicht damit)
+VERSION = "3.7.3"  # wird bei Releases gepflegt (Auto-Update-Check vergleicht damit)
 
 
 def deal_row_visible(row: dict, min_score: float | None, profile_filter: str, search: str,
@@ -797,6 +797,14 @@ class DealbotApp(ctk.CTk if ctk else object):
         self._render_deals()
         self._log(f"Feedback: {row['titel'][:40]} -> {verdict}")
 
+    def _mark_sold_selected(self):
+        sel = self.portfolio_tree.selection() if hasattr(self, "portfolio_tree") else ()
+        if not sel:
+            self._log("Bitte zuerst eine Portfolio-Zeile auswählen.")
+            return
+        row = self.portfolio_tree.item(sel[0], "values")
+        self._mark_sold({"ad_id": row[0] if row else None, "titel": row[1] if len(row) > 1 else ""})
+
     def _mark_sold(self, row):
         import tkinter.simpledialog as sd
         from . import db as dbm
@@ -843,6 +851,8 @@ class DealbotApp(ctk.CTk if ctk else object):
         bar.grid(row=1, column=0, sticky="e", padx=14)
         ctk.CTkButton(bar, text="↻ Aktualisieren", height=28, corner_radius=8,
                       command=self._refresh_portfolio).pack(side="right", padx=4)
+        ctk.CTkButton(bar, text="💵 Verkauft eintragen …", height=28, corner_radius=8,
+                      command=self._mark_sold_selected).pack(side="right", padx=4)
         ctk.CTkButton(bar, text="📄 Portfolio-CSV", height=28, corner_radius=8,
                       command=self.export_portfolio_csv).pack(side="right", padx=4)
         pf = ctk.CTkFrame(self.tab_portfolio, corner_radius=10)
@@ -950,14 +960,18 @@ class DealbotApp(ctk.CTk if ctk else object):
         right = ctk.CTkScrollableFrame(self.tab_profiles)
         right.pack(side="left", fill="both", expand=True, padx=5, pady=5)
         self.form = {}
-        fields = [("Name", "name"), ("Suchbegriff", "keywords"), ("Kategorie-ID", "category_id"),
-                  ("Preis min (€)", "price_min"), ("Preis max (€)", "price_max"),
-                  ("Ausschlusswörter (Komma)", "exclude_keywords"), ("Bundesland", "bundesland"),
+        fields = [("Name", "name"), ("Suchbegriff", "keywords"), ("Kategorie-Pfad", "category_path"),
+                  ("Preis min (EUR)", "price_min"), ("Preis max (EUR)", "price_max"),
+                  ("Ausschlusswoerter", "exclude_keywords"), ("Bundesland", "bundesland"),
                   ("Deal-Schwelle (%)", "deal_threshold_percent")]
-        for label, key in fields:
-            ctk.CTkLabel(right, text=label, font=self.base_font).pack(anchor="w", padx=10, pady=(8, 0))
-            entry = ctk.CTkEntry(right, width=360, height=30, corner_radius=6)
-            entry.pack(padx=10)
+        grid = ctk.CTkFrame(right, fg_color="transparent")
+        grid.pack(fill="x", padx=10, pady=4)
+        for idx, (label, key) in enumerate(fields):
+            r, c = divmod(idx, 2)
+            ctk.CTkLabel(grid, text=label, font=self.base_font).grid(row=r, column=c * 2, sticky="w", padx=(0, 6), pady=(4, 0))
+            entry = ctk.CTkEntry(grid, width=170, height=28, corner_radius=6)
+            entry.grid(row=r, column=c * 2 + 1, sticky="ew", pady=(4, 0))
+            grid.columnconfigure(c * 2 + 1, weight=1)
             self.form[key] = entry
         self.enabled_var = ctk.BooleanVar(value=True)
         ctk.CTkCheckBox(right, text="Profil aktiv (wird gescannt)", variable=self.enabled_var,
@@ -1335,7 +1349,7 @@ class DealbotApp(ctk.CTk if ctk else object):
         if profile is None:
             return
         values = {"name": profile.name, "keywords": profile.keywords,
-                  "category_id": profile.category_id,
+                  "category_path": profile.category_path,
                   "price_min": "" if profile.price_min is None else str(profile.price_min),
                   "price_max": "" if profile.price_max is None else str(profile.price_max),
                   "exclude_keywords": ", ".join(profile.exclude_keywords),
@@ -1392,7 +1406,7 @@ class DealbotApp(ctk.CTk if ctk else object):
             existing = SearchProfile(name=name, keywords="")
             self.cfg.profiles.append(existing)
         existing.keywords = self.form["keywords"].get().strip()
-        existing.category_id = self.form["category_id"].get().strip()
+        existing.category_path = self.form["category_path"].get().strip()
         pmin = self.form["price_min"].get().strip().replace(",", ".")
         pmax = self.form["price_max"].get().strip().replace(",", ".")
         existing.price_min = float(pmin) if pmin else None
