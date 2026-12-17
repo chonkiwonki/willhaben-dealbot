@@ -27,7 +27,7 @@ except ImportError:
 
 LOG_MAX_LINES = 200
 DEFAULT_CONFIG = PROGRAM_DIR / "config.ini"
-VERSION = "3.5.1"  # wird bei Releases gepflegt (Auto-Update-Check vergleicht damit)
+VERSION = "3.5.2"  # wird bei Releases gepflegt (Auto-Update-Check vergleicht damit)
 
 
 def deal_row_visible(row: dict, min_score: float | None, profile_filter: str, search: str,
@@ -467,13 +467,18 @@ class DealbotApp(ctk.CTk if ctk else object):
             self._sort_reverse = col == "zeit"
         self._render_deals()
 
-    def _load_recent_deals(self, limit: int = 200):
-        """Beim Start die letzten Events (new/price_drop) aus der DB in die Tabelle laden,
-        damit die Liste nicht leer startet."""
+    def _load_recent_deals(self, limit: int = 200, max_age_hours: int = 24):
+        """Beim Start nur AKTIVE Anzeigen laden: Events der letzten 24h, deren Anzeige
+        noch in der DB mit frischem last_seen existiert (alte/abgelaufene bleiben draußen)."""
+        cutoff = (db_module.utcnow() - timedelta(hours=max_age_hours)).isoformat()
         rows = self.conn.execute(
             "SELECT e.ad_id, e.profile, e.kind, e.price, e.old_price, e.created_at, a.title,"
-            " a.bundesland, a.paylivery FROM events e LEFT JOIN ads a ON a.ad_id = e.ad_id"
-            " WHERE e.kind IN ('new','price_drop') ORDER BY e.created_at DESC LIMIT ?", (limit,)).fetchall()
+            " a.bundesland, a.paylivery, a.created FROM events e"
+            " JOIN ads a ON a.ad_id = e.ad_id"
+            " WHERE e.kind IN ('new','price_drop') AND e.created_at >= ?"
+            " AND a.last_seen >= ? AND a.title IS NOT NULL"
+            " ORDER BY e.created_at DESC LIMIT ?",
+            (cutoff, cutoff, limit)).fetchall()
         for r in reversed(rows):
             try:
                 ts = datetime.fromisoformat(r["created_at"])
@@ -485,6 +490,7 @@ class DealbotApp(ctk.CTk if ctk else object):
             self._deal_rows.append({
                 "gone": gone,
                 "zeit": zeit, "online": "?", "online_val": 9999, "online_min": 9999,
+                "created_iso": r["created"],
                 "titel": r["title"] or f"Anzeige {r['ad_id']}", "profil": r["profile"],
                 "preis": f"{price:.2f} €" if price is not None else "k. A.",
                 "preis_val": price if price is not None else -1,
