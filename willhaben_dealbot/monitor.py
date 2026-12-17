@@ -98,6 +98,16 @@ def should_run(conn, profile_name: str, min_interval_seconds: int, now: datetime
     return (now - last_run).total_seconds() >= min_interval_seconds + offset_seconds
 
 
+def note_error_today(conn, now: datetime) -> None:
+    """Fehlerzaehler fuer Health-Anzeige (heute)."""
+    day = now.date().isoformat()
+    if db_module.get_state(conn, "errors_today_date") != day:
+        db_module.set_state(conn, "errors_today_date", day)
+        db_module.set_state(conn, "errors_today", "0")
+    n = int(db_module.get_state(conn, "errors_today") or "0") + 1
+    db_module.set_state(conn, "errors_today", str(n))
+
+
 def pause_profile(conn, profile_name: str, now: datetime,
                   pause_seconds: int = PROFILE_PAUSE_SECONDS) -> None:
     until = now + timedelta(seconds=pause_seconds)
@@ -258,6 +268,18 @@ def median_trend(conn, profile_name: str, now: datetime) -> tuple[float | None, 
         vals = [r["m"] for r in rows]
         return statistics.median(vals) if vals else None
     return _median(7), _median(30)
+
+
+def buy_probability(conn, profile_name: str, now: datetime, default: float = 0.5) -> float:
+    """Kaufwahrscheinlichkeit 0-1 aus Feedback der letzten 30 Tage (echter_deal+gekauft/gesamt).
+    Ohne Feedback: neutraler Default."""
+    since = now - timedelta(days=30)
+    stats = db_module.feedback_stats_since(conn, profile_name, since)
+    total = sum(stats.values())
+    if total < 4:
+        return default
+    real = stats.get("echter_deal", 0) + stats.get("gekauft", 0)
+    return real / total
 
 
 def calibration_hint(real_deals: int, total_feedback: int, threshold: float = 35.0) -> str:
@@ -435,6 +457,7 @@ def run_once(cfg, conn, search_fn, notifier=None, now: datetime | None = None,
             msg = f"Profil {profile.name}: Abfrage fehlgeschlagen ({exc}) - pausiert fuer 30 Min"
             if warnings is not None:
                 warnings.append(msg)
+            note_error_today(conn, now)
             pause_profile(conn, profile.name, now)
             results[profile.name] = []
             continue
@@ -479,6 +502,8 @@ def run_once(cfg, conn, search_fn, notifier=None, now: datetime | None = None,
         if gone and gone_ids is not None:
             gone_ids.extend(gone)
         mark_run(conn, profile.name, now)
+    db_module.set_state(conn, "last_scan_ok", now.isoformat())
+    db_module.set_state(conn, "errors_today_date", now.date().isoformat())
     maybe_cleanup(conn, now)
     if warmups and notifier is not None:
         enabled = [p for p in cfg.profiles if getattr(p, "enabled", True)]

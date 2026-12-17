@@ -13,7 +13,7 @@ from .config import (BUNDESLAENDER, PAYLIVERY_MODES, PROGRAM_DIR, Config, Search
                      bundled_file, load_config, resolve_data_dir, save_config,
                      seed_config_from_example, validate_config)
 from .cli import setup_logging
-from .monitor import calibration_hint, median_trend, run_once
+from .monitor import buy_probability, calibration_hint, median_trend, run_once
 from .notify import (ICON_PATH, AcousticAlert, MultiNotifier, NtfyNotifier,
                      WindowsToastNotifier, flash_window, vienna_now)
 from .selftest import ampel, run_selftest
@@ -27,7 +27,7 @@ except ImportError:
 
 LOG_MAX_LINES = 200
 DEFAULT_CONFIG = PROGRAM_DIR / "config.ini"
-VERSION = "3.6.2"  # wird bei Releases gepflegt (Auto-Update-Check vergleicht damit)
+VERSION = "3.7.0"  # wird bei Releases gepflegt (Auto-Update-Check vergleicht damit)
 
 
 def deal_row_visible(row: dict, min_score: float | None, profile_filter: str, search: str,
@@ -47,6 +47,10 @@ def deal_row_visible(row: dict, min_score: float | None, profile_filter: str, se
     if search and search not in row["titel"].lower():
         return False
     return True
+
+
+def row_is_today(row: dict, today_prefix: str | None) -> bool:
+    return not today_prefix or row.get("zeit", "").startswith(today_prefix)
 
 
 class QueueNotifier:
@@ -429,11 +433,11 @@ class DealbotApp(ctk.CTk if ctk else object):
         table_frame.grid(row=2, column=0, sticky="nsew", padx=8, pady=4)
         table_frame.grid_columnconfigure(0, weight=1)
         table_frame.grid_rowconfigure(0, weight=1)
-        columns = ("zeit", "online", "titel", "profil", "preis", "score", "gewinn", "risiko", "fb")
+        columns = ("zeit", "online", "titel", "profil", "preis", "score", "gewinn", "kauf", "risiko", "fb")
         self.deal_tree = ttk.Treeview(table_frame, columns=columns, show="headings")
         for col, text, width in [("zeit", "Zeit", 95), ("online", "Online seit", 90), ("titel", "Titel", 170), ("profil", "Profil", 95),
                                  ("preis", "Preis", 80), ("score", "Score", 65), ("gewinn", "EUR-Gewinn", 105),
-                                 ("risiko", "Risiko", 65), ("fb", "Notes", 70)]:
+                                 ("kauf", "Kauf %", 60), ("risiko", "Risiko", 65), ("fb", "Notes", 70)]:
             self.deal_tree.heading(col, text=text, command=lambda c=col: self._sort_deals(c))
             self._deal_col_widths = getattr(self, "_deal_col_widths", {})
             self._deal_col_widths[col] = width
@@ -447,6 +451,7 @@ class DealbotApp(ctk.CTk if ctk else object):
         self.deal_tree.tag_configure("risk", foreground="#ff5f57")
         self.deal_tree.tag_configure("gone", foreground="#777777")
         self.deal_tree.tag_configure("fresh", foreground="#30d158")
+        self.deal_tree.tag_configure("dup", foreground="#777777")
         self.active_filter_label = ctk.CTkLabel(filter_bar2, text="", font=ctk.CTkFont(size=11),
                                                 text_color="#ffcc66")
         self.active_filter_label.pack(side="left", padx=8)
@@ -455,6 +460,10 @@ class DealbotApp(ctk.CTk if ctk else object):
                         command=self._render_deals, font=self.base_font).pack(side="left", padx=10)
         ctk.CTkButton(filter_bar2, text="Filter", height=28, width=90, corner_radius=8,
                       command=lambda: self._show_tab("settings")).pack(side="left", padx=4)
+        for label, fn in [("Heute", self._quick_today), ("PayLivery ✓", self._quick_paylivery),
+                          ("Score ≥ 30", self._quick_score30)]:
+            ctk.CTkButton(filter_bar2, text=label, height=28, width=95, corner_radius=8,
+                          fg_color="transparent", border_width=1, command=fn).pack(side="left", padx=3)
         self._build_column_menu(filter_bar2)  # erst nach deal_tree-Erzeugung
         self.deal_tree.bind("<Double-1>", self._open_selected_ad)
         self.deal_tree.bind("<Button-3>", self._on_row_rightclick)
@@ -504,7 +513,7 @@ class DealbotApp(ctk.CTk if ctk else object):
             self._deal_rows.append({
                 "gone": gone,
                 "zeit": zeit, "online": "?", "online_val": 9999, "online_min": 9999,
-                "created_iso": r["created"],
+                "created_iso": r["created"], "kauf": "-", "kauf_val": -1.0,
                 "titel": r["title"] or f"Anzeige {r['ad_id']}", "profil": r["profile"],
                 "preis": f"{price:.2f} €" if price is not None else "k. A.",
                 "preis_val": price if price is not None else -1,
@@ -529,6 +538,9 @@ class DealbotApp(ctk.CTk if ctk else object):
             r["risiko_txt"] = f"⚠{r['risiko']}" if r["risiko"] >= 1 else ""
             fb = db_module.get_feedback_for_ad(self.conn, r["ad_id"])
             r["fb"] = fb["verdict"] if fb else ""
+            prob = buy_probability(self.conn, r["profil"], db_module.utcnow())
+            r["kauf"] = f"{prob:.0%}"
+            r["kauf_val"] = prob
         if self._deal_rows:
             self._render_deals()
 
@@ -554,7 +566,9 @@ class DealbotApp(ctk.CTk if ctk else object):
         rows = [r for r in self._deal_rows
                 if deal_row_visible(r, min_score, profile_filter, search,
                                     only_deals=bool(self.only_deals_var.get()),
-                                    min_profit=self.cfg.min_expected_profit_eur)]
+                                    min_profit=self.cfg.min_expected_profit_eur)
+                and row_is_today(r, getattr(self, "_quick_date", None))
+                and (self.cfg.filter_paylivery != "mit" or r.get("paylivery_val"))]
         # sofort entfernen: reserviert/verkauft/nicht mehr verfuegbar im Titel
         from .monitor import matches_excludes
         gone_markers = ("reserviert", "verkauft", "nicht mehr verfügbar", "nicht mehr verfuegbar")
@@ -581,10 +595,17 @@ class DealbotApp(ctk.CTk if ctk else object):
             "profil": lambda r: r["profil"], "preis": lambda r: r["preis_val"],
             "score": lambda r: r["score_val"] if r["score_val"] is not None else -1,
             "gewinn": lambda r: r["gewinn_val"] if r["gewinn_val"] is not None else -1e9,
+            "kauf": lambda r: r["kauf_val"],
             "risiko": lambda r: r["risiko"],
             "fb": lambda r: r["fb"],
         }[self._sort_col]
         rows.sort(key=key_fn, reverse=self._sort_reverse)
+        # Duplikate erkennen (gleicher Titel + aehnlicher Preis) -> grau
+        seen = {}
+        for r in rows:
+            k = self._dup_key(r["titel"], r["preis_val"])
+            r["dup"] = k in seen
+            seen.setdefault(k, True)
         for r in rows[:500]:
             tags = []
             if r["gewinn_val"] is not None and r["gewinn_val"] >= self.cfg.min_expected_profit_eur:
@@ -593,12 +614,14 @@ class DealbotApp(ctk.CTk if ctk else object):
                 tags.append("risk")
             if r.get("gone"):
                 tags.append("gone")
+            elif r.get("dup"):
+                tags.append("dup")
             elif (r.get("online_min", 9999) < 60
                   and ((r["score_val"] is not None and r["score_val"] >= 30)
                        or (r["gewinn_val"] is not None and r["gewinn_val"] >= self.cfg.min_expected_profit_eur))):
                 tags.append("fresh")  # frisch UND guter Deal -> gruen
             iid = self.deal_tree.insert("", "end", values=(r["zeit"], r["online"], r["titel"], r["profil"],
-                                                           r["preis"], r["score"], r["gewinn"], r["risiko_txt"], r["fb"]),
+                                                           r["preis"], r["score"], r["gewinn"], r["kauf"], r["risiko_txt"], r["fb"]),
                                         tags=tuple(tags))  # leeres Tupel ist ok, None wuerde werfen
             self.deal_urls[iid] = r["url"]
             r["iid"] = iid
@@ -713,6 +736,29 @@ class DealbotApp(ctk.CTk if ctk else object):
         with open(path, "w", encoding="utf-8") as f:
             f.write("\n".join(lines))
         self._log(f"Monats-Report gespeichert: {path}")
+
+    def _quick_today(self):
+        today = vienna_now().strftime("%d.%m.")
+        if getattr(self, "_quick_date", None) == today:
+            self._quick_date = None  # nochmal klicken = Filter aus
+        else:
+            self._quick_date = today
+        self._render_deals()
+
+    def _quick_paylivery(self):
+        self.cfg.filter_paylivery = "mit" if self.cfg.filter_paylivery != "mit" else "egal"
+        self._render_deals()
+
+    def _quick_score30(self):
+        self.filter_score_entry.delete(0, "end")
+        self.filter_score_entry.insert(0, "30")
+        self._render_deals()
+
+    @staticmethod
+    def _dup_key(titel: str, preis_val: float) -> str:
+        import re
+        norm = re.sub(r"[^a-z0-9]+", "", titel.lower())[:40]
+        return f"{norm}|{int(preis_val // 10) * 10}"
 
     def _on_row_rightclick(self, event):
         iid = self.deal_tree.identify_row(event.y)
@@ -1238,6 +1284,7 @@ class DealbotApp(ctk.CTk if ctk else object):
             "gewinn": f"+{hit.expected_profit:.0f} \u20ac" if getattr(hit, "expected_profit", None) is not None else "-",
             "gewinn_val": getattr(hit, "expected_profit", None),
             "gone": False,
+            "kauf": "-", "kauf_val": -1.0,
             "risiko": getattr(hit, "risk_score", 0),
             "risiko_txt": f"⚠️{getattr(hit, 'risk_score', 0)}" if getattr(hit, "risk_score", 0) >= 2 else
                           (f"⚠{getattr(hit, 'risk_score', 0)}" if getattr(hit, "risk_score", 0) == 1 else ""),
@@ -1249,6 +1296,11 @@ class DealbotApp(ctk.CTk if ctk else object):
         if len(self._deal_rows) > 2000:
             self._deal_rows = self._deal_rows[-2000:]
         self._render_pending = True  # Rendern gebündelt in _poll_queue (ein Rebuild pro Batch)
+        prob = buy_probability(self.conn, hit.profile, now)
+        for r in self._deal_rows:
+            if r["ad_id"] == hit.ad.ad_id:
+                r["kauf"] = f"{prob:.0%}"
+                r["kauf_val"] = prob
         self._log(f"Deal ({hit.kind}): {hit.ad.title} | {preis} | Score {score}")
 
     def _alert_feedback(self):
@@ -1381,9 +1433,22 @@ class DealbotApp(ctk.CTk if ctk else object):
             " WHERE kind IN ('new','price_drop') AND created_at >= ? GROUP BY h ORDER BY n DESC LIMIT 3",
             (since30.isoformat(),)).fetchall()
         best_hours = f"   |   beste Zeiten: {', '.join(f'{h[chr(104)]}:00 ({h[chr(110)]})' for h in hours)}" if hours else ""
+        last_scan = db_module.get_state(self.conn, "last_scan_ok")
+        if last_scan:
+            try:
+                age_min = max(0, int((db_module.utcnow() - datetime.fromisoformat(last_scan)).total_seconds() // 60))
+                health = f"   |   letzter Scan: vor {age_min} min"
+            except (ValueError, TypeError):
+                health = ""
+        else:
+            health = "   |   letzter Scan: -"
+        errs = db_module.get_state(self.conn, "errors_today") or "0"
+        if db_module.get_state(self.conn, "errors_today_date") != db_module.utcnow().date().isoformat():
+            errs = "0"
+        health += f"   |   Fehler heute: {errs}"
         self.counter_label.configure(
             text=f"Deals heute: {deals_today}   |   aktiv: {active}/{len(self.cfg.profiles)}"
-                 f"{trend}{bl_median}{net_month}{best_hours}")
+                 f"{trend}{bl_median}{net_month}{best_hours}{health}")
         self._update_calibration()
         self._draw_chart()
         self.after(15000, self._refresh_stats)

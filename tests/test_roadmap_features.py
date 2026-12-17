@@ -183,3 +183,25 @@ def test_negative_profit_format_no_plus_minus():
     # "+-214" darf nicht vorkommen: korrektes Vorzeichen
     v = -214.0
     assert f"{v:+.0f}" == "-214"
+
+
+# --- v3.7: Kaufwahrscheinlichkeit, Health, Duplikate ---
+
+def test_buy_probability_from_feedback(conn, now):
+    for i in range(10):
+        db_module.record_feedback(conn, f"a{i}", "p1", "echter_deal" if i < 7 else "kein_deal",
+                                  None, now - timedelta(days=5))
+    assert abs(monitor.buy_probability(conn, "p1", now) - 0.7) < 0.01
+    assert monitor.buy_probability(conn, "unbekannt", now) == 0.5  # Default ohne Feedback
+
+
+def test_health_state_after_run(conn, now):
+    cfg = _cfg()
+    monitor.run_once(cfg, conn, lambda p: [_ad("1")], now=now)
+    assert db_module.get_state(conn, "last_scan_ok") is not None
+
+
+def test_dup_key():
+    from willhaben_dealbot.gui import DealbotApp
+    assert DealbotApp._dup_key("iPhone 14 Pro 128GB!", 450.0) == DealbotApp._dup_key("iphone 14 pro 128gb", 455.0)
+    assert DealbotApp._dup_key("iPhone 14", 450.0) != DealbotApp._dup_key("iPhone 15", 450.0)
