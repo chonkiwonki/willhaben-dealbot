@@ -27,7 +27,7 @@ except ImportError:
 
 LOG_MAX_LINES = 200
 DEFAULT_CONFIG = PROGRAM_DIR / "config.ini"
-VERSION = "3.6.1"  # wird bei Releases gepflegt (Auto-Update-Check vergleicht damit)
+VERSION = "3.6.2"  # wird bei Releases gepflegt (Auto-Update-Check vergleicht damit)
 
 
 def deal_row_visible(row: dict, min_score: float | None, profile_filter: str, search: str,
@@ -510,7 +510,7 @@ class DealbotApp(ctk.CTk if ctk else object):
                 "preis_val": price if price is not None else -1,
                 "score": f"{score_val:.0f} %" if score_val is not None else "-",
                 "score_val": score_val, "fb": "",
-                "gewinn": f"+{gewinn_val:.0f} €" if gewinn_val is not None else "-",
+                "gewinn": f"{gewinn_val:+.0f} €" if gewinn_val is not None else "-",
                 "gewinn_val": gewinn_val,
                 "risiko": 0, "risiko_txt": "",
                 "bundesland": r["bundesland"] or "", "paylivery": "✓" if r["paylivery"] else "",
@@ -593,8 +593,10 @@ class DealbotApp(ctk.CTk if ctk else object):
                 tags.append("risk")
             if r.get("gone"):
                 tags.append("gone")
-            elif r.get("online_min", 9999) < 60:
-                tags.append("fresh")  # frische Anzeige: verkauft sich am schnellsten
+            elif (r.get("online_min", 9999) < 60
+                  and ((r["score_val"] is not None and r["score_val"] >= 30)
+                       or (r["gewinn_val"] is not None and r["gewinn_val"] >= self.cfg.min_expected_profit_eur))):
+                tags.append("fresh")  # frisch UND guter Deal -> gruen
             iid = self.deal_tree.insert("", "end", values=(r["zeit"], r["online"], r["titel"], r["profil"],
                                                            r["preis"], r["score"], r["gewinn"], r["risiko_txt"], r["fb"]),
                                         tags=tuple(tags))  # leeres Tupel ist ok, None wuerde werfen

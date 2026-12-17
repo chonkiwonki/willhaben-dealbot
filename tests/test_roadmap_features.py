@@ -177,3 +177,9 @@ def test_high_priority_when_score_and_paylivery(conn, now, monkeypatch):
     results = monitor.run_once(cfg, conn, lambda p: [ad, other], now=now)
     hits = {h.ad.ad_id: h for h in results["p1"]}
     assert hits["9"].priority == "high"
+
+
+def test_negative_profit_format_no_plus_minus():
+    # "+-214" darf nicht vorkommen: korrektes Vorzeichen
+    v = -214.0
+    assert f"{v:+.0f}" == "-214"
