@@ -27,7 +27,7 @@ except ImportError:
 
 LOG_MAX_LINES = 200
 DEFAULT_CONFIG = PROGRAM_DIR / "config.ini"
-VERSION = "3.5.4"  # wird bei Releases gepflegt (Auto-Update-Check vergleicht damit)
+VERSION = "3.5.5"  # wird bei Releases gepflegt (Auto-Update-Check vergleicht damit)
 
 
 def deal_row_visible(row: dict, min_score: float | None, profile_filter: str, search: str,
@@ -487,6 +487,14 @@ class DealbotApp(ctk.CTk if ctk else object):
                 zeit = ""
             price = r["price"]
             gone = r["kind"] == "gone"
+            # Score/Gewinn beim Laden neu berechnen (sonst "-" nach Neustart)
+            from .monitor import compute_deal_score, expected_net_profit, MIN_SAMPLE_FOR_SCORE
+            stat = db_module.get_price_stat(self.conn, r["profile"])
+            if stat and stat["sample_size"] >= MIN_SAMPLE_FOR_SCORE and price:
+                score_val = compute_deal_score(price, stat["median"])
+                gewinn_val = expected_net_profit(price, stat["median"], self.cfg)
+            else:
+                score_val, gewinn_val = None, None
             self._deal_rows.append({
                 "gone": gone,
                 "zeit": zeit, "online": "?", "online_val": 9999, "online_min": 9999,
@@ -494,8 +502,10 @@ class DealbotApp(ctk.CTk if ctk else object):
                 "titel": r["title"] or f"Anzeige {r['ad_id']}", "profil": r["profile"],
                 "preis": f"{price:.2f} €" if price is not None else "k. A.",
                 "preis_val": price if price is not None else -1,
-                "score": "-", "score_val": None, "fb": "",
-                "gewinn": "-", "gewinn_val": None,
+                "score": f"{score_val:.0f} %" if score_val is not None else "-",
+                "score_val": score_val, "fb": "",
+                "gewinn": f"+{gewinn_val:.0f} €" if gewinn_val is not None else "-",
+                "gewinn_val": gewinn_val,
                 "risiko": 0, "risiko_txt": "⚠ weg" if gone else "",
                 "bundesland": r["bundesland"] or "", "paylivery": "✓" if r["paylivery"] else "",
                 "paylivery_val": bool(r["paylivery"]),
