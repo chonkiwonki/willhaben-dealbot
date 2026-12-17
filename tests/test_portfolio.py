@@ -10,7 +10,7 @@ from willhaben_dealbot import db as db_module
 NOW = datetime(2026, 12, 10, 10, 0, 0, tzinfo=timezone.utc)
 
 
-def test_migration_to_v5_adds_url_column(tmp_path):
+def test_migration_adds_url_and_watchlist(tmp_path):
     path = str(tmp_path / "old.db")
     conn = sqlite3.connect(path)
     conn.execute("CREATE TABLE deal_feedback (id INTEGER PRIMARY KEY AUTOINCREMENT, ad_id TEXT NOT NULL,"
@@ -21,7 +21,7 @@ def test_migration_to_v5_adds_url_column(tmp_path):
     conn = db_module.connect(path)
     cols = [r["name"] for r in conn.execute("PRAGMA table_info(deal_feedback)").fetchall()]
     assert {"sold_price", "sold_date", "listed_date", "fees_eur"} <= set(cols)
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == 5
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == 6
 
 
 def test_mark_sold_requires_purchase(conn):

@@ -87,9 +87,9 @@ class NtfyNotifier:
     def notify(self, hit) -> bool:
         url = f"{NTFY_BASE_URL}/{self.topic}"
         headers = {
-            "Title": deal_title(hit),
-            "Tags": "moneybag",
-            "Priority": "high",
+            "Title": ("🔥 " if getattr(hit, "priority", "default") == "high" else "") + deal_title(hit),
+            "Tags": "moneybag" if getattr(hit, "priority", "default") == "high" else "eyes",
+            "Priority": "max" if getattr(hit, "priority", "default") == "high" else "high",
             "Click": hit.ad.url,
         }
         return self._post(url, deal_body(hit), headers)

@@ -144,3 +144,36 @@ def test_ads_url_column_persisted(tmp_path):
     db_module.insert_ad(conn, a, "p1", NOW)
     row = db_module.get_ad(conn, "9")
     assert row["url"] == "https://www.willhaben.at/iad/iphone-14-9/"
+
+
+# --- v3.6 Features: Watchlist + Prioritaet ---
+
+def test_watchlist_alert_once(conn, now):
+    db_module.migrate(conn)
+    db_module.watch_add(conn, "1", "p1", 250.0, now)
+    assert db_module.watch_check(conn, "1", 240.0) == 250.0
+    db_module.watch_mark_alerted(conn, "1")
+    assert db_module.watch_check(conn, "1", 200.0) is None  # schon alarmiert
+    assert db_module.watch_check(conn, "1", 300.0) is None  # ueber Schwelle
+
+
+def test_watchlist_hit_in_scan(conn, now):
+    db_module.migrate(conn)
+    profile = _cfg().profiles[0]
+    db_module.insert_ad(conn, _ad("1", price=300.0), "p1", now)
+    db_module.watch_add(conn, "1", "p1", 250.0, now)
+    hits = monitor.scan_profile(conn, profile, [_ad("1", price=240.0)], now)
+    assert any(h.kind == "watchlist" for h in hits)
+
+
+def test_high_priority_when_score_and_paylivery(conn, now, monkeypatch):
+    monkeypatch.setattr(monitor, "MIN_SAMPLE_FOR_SCORE", 1)  # 1 Anzeige reicht im Test
+    profile = _cfg().profiles[0]
+    ad = Ad(ad_id="9", title="iPhone 14", price=200.0, created=now,
+            url="u", paylivery=True)
+    other = Ad(ad_id="8", title="iPhone 14", price=600.0, created=now, url="u")
+    # Median 400 -> Score 50 % >= 40 + PayLivery -> hohe Prioritaet
+    cfg = _cfg()
+    results = monitor.run_once(cfg, conn, lambda p: [ad, other], now=now)
+    hits = {h.ad.ad_id: h for h in results["p1"]}
+    assert hits["9"].priority == "high"

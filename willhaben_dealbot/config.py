@@ -84,6 +84,7 @@ class Config:
     resale_negotiation_discount_percent: float = 10.0
     travel_flat_cost_eur: float = 5.0
     min_expected_profit_eur: float = 30.0
+    high_priority_score_percent: float = 40.0  # ab diesem Score + PayLivery = hohe Alarm-Prioritaet
     scam_check_enabled: bool = True
     sound_enabled: bool = True
     sound_volume: int = 80

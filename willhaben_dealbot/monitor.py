@@ -26,6 +26,7 @@ class Hit:
     expected_profit: float | None = None  # erwarteter Netto-Gewinn in EUR (Block 1)
     risk_score: int = 0
     risk_flags: list = field(default_factory=list)
+    priority: str = "default"  # "high" bei Score >= high_priority_score_percent + PayLivery
 
 
 _UMLAUT_MAP = str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue", "ß": "ss", "Ä": "ae", "Ö": "oe", "Ü": "ue"})
@@ -186,6 +187,11 @@ def scan_profile(conn, profile, ads: list[Ad], now: datetime,
                 hits.append(Hit(kind="price_drop", ad=ad, profile=profile.name, old_price=old_price))
             elif ad.price is not None and old_price is None:
                 db_module.update_price(conn, ad.ad_id, ad.price, now, commit=False)
+        # Watchlist: eigener Preis-Alarm unabhaengig vom Median-Score
+        wl = db_module.watch_check(conn, ad.ad_id, ad.price)
+        if wl is not None:
+            db_module.watch_mark_alerted(conn, ad.ad_id)
+            hits.append(Hit(kind="watchlist", ad=ad, profile=profile.name))
     conn.commit()  # ein Commit pro Scan statt pro Anzeige
     if filter_log is not None and (skipped_price or skipped_keyword or skipped_exclude):
         filter_log.append(
@@ -442,6 +448,9 @@ def run_once(cfg, conn, search_fn, notifier=None, now: datetime | None = None,
             hit.sample_size = sample_size
             hit.deal_score = compute_deal_score(hit.ad.price, median) if sample_size >= MIN_SAMPLE_FOR_SCORE else None
             hit.expected_profit = expected_net_profit(hit.ad.price, median, cfg) if sample_size >= MIN_SAMPLE_FOR_SCORE else None
+            if (hit.deal_score is not None and hit.deal_score >= cfg.high_priority_score_percent
+                    and getattr(hit.ad, "paylivery", False)):
+                hit.priority = "high"
             hit.risk_score, hit.risk_flags = risk_assessment(
                 hit.ad, median, sample_size, getattr(cfg, "scam_check_enabled", True))
         results[profile.name] = hits

@@ -27,7 +27,7 @@ except ImportError:
 
 LOG_MAX_LINES = 200
 DEFAULT_CONFIG = PROGRAM_DIR / "config.ini"
-VERSION = "3.5.5"  # wird bei Releases gepflegt (Auto-Update-Check vergleicht damit)
+VERSION = "3.6.0"  # wird bei Releases gepflegt (Auto-Update-Check vergleicht damit)
 
 
 def deal_row_visible(row: dict, min_score: float | None, profile_filter: str, search: str,
@@ -87,6 +87,12 @@ class MonitorThread(threading.Thread):
         conn = db_module.connect(self.db_path)
         notifier = QueueNotifier(self.out_queue, self.notifier)
         self.out_queue.put(("status", "läuft"))
+        try:
+            conn = db_module.connect(self.db_path)
+        except Exception as exc:
+            self.out_queue.put(("log", f"DB-Fehler im Monitor-Thread: {exc}"))
+            self.out_queue.put(("status", "gestoppt"))
+            return
         while not self.stop_event.is_set():
             try:
                 warnings: list[str] = []
@@ -633,6 +639,67 @@ class DealbotApp(ctk.CTk if ctk else object):
         shutil.copy2(src, path)
         self._log(f"DB-Backup gespeichert: {path}")
 
+    def _watch_add(self, row):
+        import tkinter.simpledialog as sd
+        val = sd.askfloat("Beobachten", f"Alarm wenn Preis <= Schwelle (aktuell {row['preis']}):",
+                          parent=self, minvalue=0)
+        if val is None:
+            return
+        db_module.watch_add(self.conn, row["ad_id"], row["profil"], val, db_module.utcnow())
+        self._log(f"👁 Watchlist: {row['titel'][:40]} <= {val:.2f} EUR")
+
+    def _show_deal_details(self, row):
+        import tkinter.messagebox as mb
+        from . import db as dbm
+        hist = dbm.price_history(self.conn, row["ad_id"])
+        fb = dbm.get_feedback_for_ad(self.conn, row["ad_id"])
+        wl = self.conn.execute("SELECT threshold, alerted FROM watchlist WHERE ad_id=?",
+                               (row["ad_id"],)).fetchone()
+        lines = [f"Titel: {row['titel']}", f"Profil: {row['profil']}", f"Preis: {row['preis']}",
+                 f"Score: {row['score']}", f"Gewinn (erw.): {row['gewinn']}", f"Risiko: {row['risiko_txt'] or '-'}",
+                 f"Online seit: {row['online']}", f"URL: {row['url']}",
+                 f"Preisverlauf: {len(hist)} Eintraege", f"Feedback: {fb['verdict'] if fb else '-'}",
+                 f"Watchlist: <= {wl['threshold']:.2f} EUR (alarmiert)" if wl and wl["alerted"]
+                 else (f"Watchlist: <= {wl['threshold']:.2f} EUR" if wl else "Watchlist: -")]
+        mb.showinfo("Deal-Details", "\n".join(lines), parent=self)
+
+    def export_monthly_report(self):
+        from tkinter import filedialog
+        from .notify import VIENNA
+        month = datetime.now(VIENNA).strftime("%Y-%m")
+        month_start = datetime.now(VIENNA).replace(day=1, hour=0, minute=0).astimezone(timezone.utc)
+        path = filedialog.asksaveasfilename(
+            parent=self, initialfile=f"dealbot-report-{month}.txt", defaultextension=".txt",
+            filetypes=[("Text", "*.txt"), ("CSV", "*.csv")])
+        if not path:
+            return
+        deals = self.conn.execute(
+            "SELECT COUNT(*) n FROM events WHERE kind IN ('new','price_drop') AND created_at >= ?",
+            (month_start.isoformat(),)).fetchone()["n"]
+        sold = self.conn.execute(
+            "SELECT COALESCE(SUM(netto),0) s, COUNT(*) n FROM portfolio"
+            " WHERE status LIKE 'verkauft%' AND verkauft_am >= ?",
+            (month_start.isoformat(),)).fetchone()
+        hours = self.conn.execute(
+            "SELECT substr(created_at,12,2) h, COUNT(*) n FROM events WHERE kind IN ('new','price_drop')"
+            " AND created_at >= ? GROUP BY h ORDER BY n DESC LIMIT 5",
+            (month_start.isoformat(),)).fetchall()
+        lines = [f"willhaben-dealbot Monats-Report {month}", "=" * 40,
+                 f"Deals (new/price_drop): {deals}",
+                 f"Verkaufe: {sold['n']}  |  Netto: {sold['s']:.2f} EUR",
+                 "Beste Kauf-Zeiten: " + ", ".join(f"{h['h']}:00 ({h['n']})" for h in hours),
+                 "", "Profile nach Deal-Quote (Feedback 30d):"]
+        since30 = db_module.utcnow() - timedelta(days=30)
+        for pr in self.cfg.profiles:
+            st = db_module.feedback_stats_since(self.conn, pr.name, since30)
+            tot = sum(st.values())
+            if tot >= 4:
+                real = st.get("echter_deal", 0) + st.get("gekauft", 0)
+                lines.append(f"  {pr.name}: {real}/{tot} ({real/tot:.0%})")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("\n".join(lines))
+        self._log(f"Monats-Report gespeichert: {path}")
+
     def _on_row_rightclick(self, event):
         iid = self.deal_tree.identify_row(event.y)
         if not iid:
@@ -649,6 +716,8 @@ class DealbotApp(ctk.CTk if ctk else object):
         menu.add_command(label="💵 Verkauft (Preis, Datum) ...", command=lambda: self._mark_sold(row))
         menu.add_command(label="📦 Eingestellt (Datum) ...", command=lambda: self._mark_listed(row))
         menu.add_command(label="📈 Preisverlauf", command=lambda: self._show_price_history(row))
+        menu.add_command(label="👁 Beobachten bis … €", command=lambda: self._watch_add(row))
+        menu.add_command(label="ℹ️ Details", command=lambda: self._show_deal_details(row))
         menu.tk_popup(event.x_root, event.y_root)
 
     def _ask_buy_price(self):
@@ -843,6 +912,8 @@ class DealbotApp(ctk.CTk if ctk else object):
         self.stats_profile_var = ctk.StringVar(value=names[0] if names else "")
         ctk.CTkOptionMenu(top, values=names or ["-"], variable=self.stats_profile_var,
                           command=lambda _: self._draw_chart()).pack(side="left", padx=5)
+        ctk.CTkButton(top, text="📊 Monats-Report", corner_radius=8,
+                      command=self.export_monthly_report).pack(side="right", padx=6)
         ctk.CTkButton(top, text="↻ Aktualisieren", corner_radius=8,
                       command=self._refresh_stats).pack(side="left", padx=5)
         self.counter_label = ctk.CTkLabel(top, text="", font=self.base_font, wraplength=520, justify="left")

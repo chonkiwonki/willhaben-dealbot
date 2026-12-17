@@ -56,9 +56,16 @@ CREATE INDEX IF NOT EXISTS idx_events_ad_created ON events(ad_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_events_profile ON events(profile);
 CREATE INDEX IF NOT EXISTS idx_price_stats_profile ON price_stats(profile, updated_at);
 CREATE INDEX IF NOT EXISTS idx_feedback_ad ON deal_feedback(ad_id);
+CREATE TABLE IF NOT EXISTS watchlist (
+    ad_id TEXT PRIMARY KEY,
+    profile TEXT NOT NULL,
+    threshold REAL NOT NULL,
+    created_at TEXT NOT NULL,
+    alerted INTEGER DEFAULT 0
+);
 """
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 CLEANUP_DAYS = 90
 
 
@@ -426,3 +433,31 @@ def ad_url(ad_id: str, title: str | None = None, stored_url: str | None = None) 
         if slug:
             return f"https://www.willhaben.at/iad/{slug}-{ad_id}/"
     return f"https://www.willhaben.at/iad/{ad_id}/"
+
+
+def watch_add(conn: sqlite3.Connection, ad_id: str, profile: str, threshold: float, now) -> None:
+    conn.execute(
+        "INSERT OR REPLACE INTO watchlist (ad_id, profile, threshold, created_at, alerted)"
+        " VALUES (?, ?, ?, ?, 0)", (ad_id, profile, threshold, now.isoformat()))
+    conn.commit()
+
+
+def watch_check(conn: sqlite3.Connection, ad_id: str, price: float | None) -> float | None:
+    """Threshold, wenn Preis <= Schwelle und noch nicht alarmiert; sonst None."""
+    if price is None:
+        return None
+    row = conn.execute(
+        "SELECT threshold, alerted FROM watchlist WHERE ad_id = ?", (ad_id,)).fetchone()
+    if row and not row["alerted"] and price <= row["threshold"]:
+        return row["threshold"]
+    return None
+
+
+def watch_mark_alerted(conn: sqlite3.Connection, ad_id: str) -> None:
+    conn.execute("UPDATE watchlist SET alerted = 1 WHERE ad_id = ?", (ad_id,))
+    conn.commit()
+
+
+def watch_remove(conn: sqlite3.Connection, ad_id: str) -> None:
+    conn.execute("DELETE FROM watchlist WHERE ad_id = ?", (ad_id,))
+    conn.commit()
