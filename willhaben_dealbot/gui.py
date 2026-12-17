@@ -27,7 +27,11 @@ except ImportError:
 
 LOG_MAX_LINES = 200
 DEFAULT_CONFIG = PROGRAM_DIR / "config.ini"
-VERSION = "3.8.1"  # wird bei Releases gepflegt (Auto-Update-Check vergleicht damit)
+try:
+    from ._version import VERSION as _V  # wird vom CI aus dem Tag generiert
+    VERSION = _V
+except Exception:
+    VERSION = "3.8.1"  # Fallback (Auto-Update-Check vergleicht damit)
 
 
 def deal_row_visible(row: dict, min_score: float | None, profile_filter: str, search: str,
@@ -288,6 +292,10 @@ class DealbotApp(ctk.CTk if ctk else object):
         self.ampel_label = ctk.CTkLabel(footer, text="Selbsttest läuft ...", anchor="w",
                                         font=ctk.CTkFont(size=11), text_color="#aaaaaa")
         self.ampel_label.pack(side="left", padx=14)
+        self.version_label = ctk.CTkLabel(footer, text=f"v{VERSION}", anchor="e",
+                                          font=ctk.CTkFont(size=11, weight="bold"),
+                                          text_color="#1f6feb")
+        self.version_label.pack(side="right", padx=14)
 
     def _build_settings_tab(self):
         ctk.CTkLabel(self.tab_settings, text="Einstellungen & Diagnose",

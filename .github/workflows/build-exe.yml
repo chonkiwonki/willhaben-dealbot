@@ -20,6 +20,10 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Version aus Tag schreiben
+        shell: pwsh
+        run: 'New-Item -ItemType Directory -Force willhaben_dealbot | Out-Null; "VERSION = \"${{ github.ref_name }}\"".Replace("v","") | Set-Content willhaben_dealbot/_version.py -Encoding utf8'
+
       - name: Abhängigkeiten installieren
         run: pip install -r requirements.txt
 
