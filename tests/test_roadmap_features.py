@@ -27,12 +27,12 @@ def test_detect_gone_ads_marks_vanished_once(tmp_path):
     db_module.insert_ad(conn, _ad("1"), "p1", old)  # lange nicht gesehen
     db_module.touch_ad(conn, "2", old) if False else None
     db_module.insert_ad(conn, _ad("2"), "p1", NOW)  # gerade gesehen
-    n = monitor.detect_gone_ads(conn, profile, [_ad("2")], NOW)
-    assert n == 1
+    gone = monitor.detect_gone_ads(conn, profile, [_ad("2")], NOW)
+    assert gone == ["1"]
     events = conn.execute("SELECT kind FROM events WHERE ad_id='1'").fetchall()
     assert [e["kind"] for e in events] == ["gone"]
     # zweites Mal: kein Duplikat
-    assert monitor.detect_gone_ads(conn, profile, [_ad("2")], NOW) == 0
+    assert monitor.detect_gone_ads(conn, profile, [_ad("2")], NOW) == []
 
 
 def test_reserviert_title_excluded(conn=None, tmp_path=None):

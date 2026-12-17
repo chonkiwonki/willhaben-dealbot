@@ -368,17 +368,18 @@ def detect_gone_ads(conn, profile, current_ads: list[Ad], now: datetime,
     cutoff = (now - timedelta(hours=gone_after_hours)).isoformat()
     rows = conn.execute(
         "SELECT ad_id FROM ads WHERE profile = ? AND last_seen < ?", (profile.name, cutoff)).fetchall()
-    count = 0
+    gone_ids = []
     for r in rows:
         if r["ad_id"] not in current_ids:
             if db_module.record_gone_once(conn, r["ad_id"], profile.name, now):
-                count += 1
-    return count
+                gone_ids.append(r["ad_id"])
+    return gone_ids
 
 
 def run_once(cfg, conn, search_fn, notifier=None, now: datetime | None = None,
              between_profiles=None, warnings: list | None = None,
-             progress_cb=None, paged_search_fn=None) -> dict[str, list[Hit]]:
+             progress_cb=None, paged_search_fn=None,
+             gone_ids: list | None = None) -> dict[str, list[Hit]]:
     now = now or db_module.utcnow()
     results: dict[str, list[Hit]] = {}
     warmups = 0
@@ -461,7 +462,9 @@ def run_once(cfg, conn, search_fn, notifier=None, now: datetime | None = None,
         suppressed = len(relevant) - min(len(relevant), MAX_ALERTS_PER_RUN)
         if suppressed > 0 and warnings is not None:
             warnings.append(f"Profil {profile.name}: {suppressed} weitere Deals dieser Runde nicht gemeldet (Limit {MAX_ALERTS_PER_RUN})")
-        detect_gone_ads(conn, profile, ads, now)
+        gone = detect_gone_ads(conn, profile, ads, now)
+        if gone and gone_ids is not None:
+            gone_ids.extend(gone)
         mark_run(conn, profile.name, now)
     maybe_cleanup(conn, now)
     if warmups and notifier is not None:

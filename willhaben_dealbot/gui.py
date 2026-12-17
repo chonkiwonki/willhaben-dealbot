@@ -27,7 +27,7 @@ except ImportError:
 
 LOG_MAX_LINES = 200
 DEFAULT_CONFIG = PROGRAM_DIR / "config.ini"
-VERSION = "3.5.0"  # wird bei Releases gepflegt (Auto-Update-Check vergleicht damit)
+VERSION = "3.5.1"  # wird bei Releases gepflegt (Auto-Update-Check vergleicht damit)
 
 
 def deal_row_visible(row: dict, min_score: float | None, profile_filter: str, search: str,
@@ -90,13 +90,17 @@ class MonitorThread(threading.Thread):
         while not self.stop_event.is_set():
             try:
                 warnings: list[str] = []
+                gone_ids: list = []
                 results = run_once(self.cfg, conn, search_ads, notifier=notifier, now=None,
+                                   gone_ids=gone_ids,
                                    between_profiles=lambda: self._sleep_jitter(), warnings=warnings,
                                    progress_cb=lambda p, d, t: self.out_queue.put(
                                        ("log", f"Profil {p}: Warm-up läuft... {d}/{t}")),
                                    paged_search_fn=lambda p, cb, m: search_ads_paged(p, max_ads=m, progress=cb))
                 for warning in warnings:
                     self.out_queue.put(("log", f"⚠️ {warning}"))
+                for ad_id in gone_ids:
+                    self.out_queue.put(("gone", ad_id))
                 for profile_name, hits in results.items():
                     for hit in hits:
                         self.out_queue.put(("hit", hit))
@@ -469,7 +473,7 @@ class DealbotApp(ctk.CTk if ctk else object):
         rows = self.conn.execute(
             "SELECT e.ad_id, e.profile, e.kind, e.price, e.old_price, e.created_at, a.title,"
             " a.bundesland, a.paylivery FROM events e LEFT JOIN ads a ON a.ad_id = e.ad_id"
-            " WHERE e.kind IN ('new','price_drop','gone') ORDER BY e.created_at DESC LIMIT ?", (limit,)).fetchall()
+            " WHERE e.kind IN ('new','price_drop') ORDER BY e.created_at DESC LIMIT ?", (limit,)).fetchall()
         for r in reversed(rows):
             try:
                 ts = datetime.fromisoformat(r["created_at"])
@@ -517,6 +521,19 @@ class DealbotApp(ctk.CTk if ctk else object):
                 if deal_row_visible(r, min_score, profile_filter, search,
                                     only_deals=bool(self.only_deals_var.get()),
                                     min_profit=self.cfg.min_expected_profit_eur)]
+        # "Online seit" live aktualisieren (aus gespeichertem Erstellungsdatum)
+        now_render = vienna_now()
+        for r in self._deal_rows:
+            cr = r.get("created_iso")
+            if cr:
+                try:
+                    age_min = max(0, int((now_render - datetime.fromisoformat(cr)).total_seconds() // 60))
+                    r["online"] = (f"{age_min // 60}h {age_min % 60}m" if age_min < 1440
+                                   else f"{age_min // 1440}d")
+                    r["online_val"] = age_min
+                    r["online_min"] = age_min
+                except (ValueError, TypeError):
+                    pass
         key_fn = {
             "zeit": lambda r: r["zeit"], "online": lambda r: r["online_val"], "titel": lambda r: r["titel"],
             "profil": lambda r: r["profil"], "preis": lambda r: r["preis_val"],
@@ -1060,6 +1077,10 @@ class DealbotApp(ctk.CTk if ctk else object):
             self._alert_feedback()
         elif kind == "log":
             self._log(payload)
+        elif kind == "gone":
+            self._deal_rows = [r for r in self._deal_rows if r["ad_id"] != payload]
+            self._render_pending = True
+            self._log(f"🗑 Anzeige nicht mehr verfügbar, aus Liste entfernt: {payload}")
         elif kind == "status":
             running = payload == "läuft"
             self._set_status("● läuft" if running else "● gestoppt",
@@ -1101,6 +1122,7 @@ class DealbotApp(ctk.CTk if ctk else object):
         score = f"{hit.deal_score:.0f} %" if hit.deal_score is not None else "-"
         self._deal_rows.append({
             "zeit": zeit, "online": online, "online_val": age_min, "online_min": age_min,
+            "created_iso": created.isoformat() if created is not None else None,
             "titel": hit.ad.title, "profil": hit.profile, "preis": preis,
             "preis_val": hit.ad.price if hit.ad.price is not None else -1,
             "score": score, "score_val": hit.deal_score, "fb": "",
