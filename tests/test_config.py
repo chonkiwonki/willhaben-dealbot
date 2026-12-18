@@ -58,9 +58,21 @@ def test_load_config_parses_defaults_and_profiles(tmp_path):
     assert rad.deal_threshold_percent == 35.0
 
 
-def test_missing_file_raises(tmp_path):
-    with pytest.raises(FileNotFoundError):
-        load_config(tmp_path / "fehlt.ini")
+def test_missing_file_falls_back_to_default(tmp_path):
+    # v4: fehlende/defekte config.ini darf die App nicht stoppen -> Default-Fallback
+    cfg = load_config(tmp_path / "fehlt.ini")
+    assert cfg is not None and cfg.min_interval_seconds == 60
+
+
+def test_broken_file_falls_back_to_bak(tmp_path):
+    bak = tmp_path / "config.ini.bak"
+    good = tmp_path / "config.ini"
+    good.write_text("[DEFAULT]\nmin_interval_seconds = 60\n\n[search:p]\nkeywords = x\n", encoding="utf-8")
+    from willhaben_dealbot.config import save_config, Config
+    save_config(Config(min_interval_seconds=99), bak)  # .bak mit anderem Wert
+    good.write_text("[DEFAULT]\nGARBAGE ###", encoding="utf-8")  # kaputt
+    cfg = load_config(good)
+    assert cfg.min_interval_seconds == 99  # aus dem .bak geholt
 
 
 def test_save_config_roundtrip(tmp_path):

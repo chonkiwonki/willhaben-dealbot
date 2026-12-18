@@ -469,8 +469,8 @@ def run_once(cfg, conn, search_fn, notifier=None, now: datetime | None = None,
             if needs_warmup(conn, profile.name):
                 raw_paged = paged_search_fn or (lambda p, cb, m: [a for pg in [search_fn(p)] for a in pg])
 
-                def paged(p, cb, m):
-                    raw = raw_paged(p, cb, m)
+                def paged(p, cb, m, _raw=raw_paged):
+                    raw = _raw(p, cb, m)
                     out = apply_filters(raw, p, cfg)
                     if warnings is not None and len(out) < len(raw):
                         warnings.append(f"Profil {p.name}: Global-Filter hat {len(raw) - len(out)}/{len(raw)} "

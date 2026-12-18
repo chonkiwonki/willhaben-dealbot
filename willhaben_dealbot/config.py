@@ -160,6 +160,31 @@ def _parse_keyword_list(raw: str) -> list[str]:
 
 
 def load_config(path: str | Path) -> Config:
+    """Ladt config.ini. Bei fehlender/defekter Datei: Fallback auf config.ini.bak,
+    dann config.example.ini, sonst Default-Config - App startet immer."""
+    path = Path(path)
+    candidates = [path]
+    bak = path.with_suffix(path.suffix + ".bak") if path.suffix else path.with_name(path.name + ".bak")
+    if bak.exists():
+        candidates.append(bak)
+    example = path.parent / "config.example.ini"
+    if example.exists():
+        candidates.append(example)
+    last_exc = None
+    for cand in candidates:
+        if not cand.exists():
+            continue
+        try:
+            return _load_config_file(cand)
+        except Exception as exc:  # defekte INI etc.
+            last_exc = exc
+    import logging
+    logging.getLogger("willhaben_dealbot").warning(
+        "config.ini unleserlich (%s) - Fallback auf Defaults/Example", last_exc)
+    return Config()
+
+
+def _load_config_file(path: str | Path) -> Config:
     # Keyword-Upgrade fuer bestehende Configs
     path = Path(path)
     if not path.is_file():
