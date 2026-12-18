@@ -445,11 +445,11 @@ class DealbotApp(ctk.CTk if ctk else object):
         table_frame.grid(row=2, column=0, sticky="nsew", padx=8, pady=4)
         table_frame.grid_columnconfigure(0, weight=1)
         table_frame.grid_rowconfigure(0, weight=1)
-        columns = ("zeit", "online", "titel", "profil", "preis", "score", "gewinn", "kauf", "risiko", "fb")
+        columns = ("zeit", "online", "titel", "preis", "score", "gewinn", "kauf", "risiko", "fb")
         self.deal_tree = ttk.Treeview(table_frame, columns=columns, show="headings")
-        for col, text, width in [("zeit", "Zeit", 95), ("online", "Online seit", 90), ("titel", "Titel", 170), ("profil", "Profil", 95),
-                                 ("preis", "Preis", 80), ("score", "Score", 65), ("gewinn", "EUR-Gewinn", 105),
-                                 ("kauf", "Kauf %", 60), ("risiko", "Risiko", 65), ("fb", "Notes", 70)]:
+        for col, text, width in [("zeit", "Zeit", 100), ("online", "Online seit", 95), ("titel", "Titel", 240), ("preis", "Preis", 85),
+                                 ("score", "Score", 70), ("gewinn", "EUR-Gewinn", 110),
+                                 ("kauf", "Kauf %", 65), ("risiko", "Risiko", 70), ("fb", "Notes", 80)]:
             self.deal_tree.heading(col, text=text, command=lambda c=col: self._sort_deals(c))
             self._deal_col_widths = getattr(self, "_deal_col_widths", {})
             self._deal_col_widths[col] = width
@@ -604,7 +604,7 @@ class DealbotApp(ctk.CTk if ctk else object):
                     pass
         key_fn = {
             "zeit": lambda r: r["zeit"], "online": lambda r: r["online_val"], "titel": lambda r: r["titel"],
-            "profil": lambda r: r["profil"], "preis": lambda r: r["preis_val"],
+ "preis": lambda r: r["preis_val"],
             "score": lambda r: r["score_val"] if r["score_val"] is not None else -1,
             "gewinn": lambda r: r["gewinn_val"] if r["gewinn_val"] is not None else -1e9,
             "kauf": lambda r: r["kauf_val"],
@@ -632,7 +632,7 @@ class DealbotApp(ctk.CTk if ctk else object):
                   and ((r["score_val"] is not None and r["score_val"] >= 30)
                        or (r["gewinn_val"] is not None and r["gewinn_val"] >= self.cfg.min_expected_profit_eur))):
                 tags.append("fresh")  # frisch UND guter Deal -> gruen
-            iid = self.deal_tree.insert("", "end", values=(r["zeit"], r["online"], r["titel"], r["profil"],
+            iid = self.deal_tree.insert("", "end", values=(r["zeit"], r["online"], r["titel"],
                                                            r["preis"], r["score"], r["gewinn"], r["kauf"], r["risiko_txt"], r["fb"]),
                                         tags=tuple(tags))  # leeres Tupel ist ok, None wuerde werfen
             self.deal_urls[iid] = r["url"]
@@ -726,9 +726,9 @@ class DealbotApp(ctk.CTk if ctk else object):
             "SELECT COUNT(*) n FROM events WHERE kind IN ('new','price_drop') AND created_at >= ?",
             (month_start.isoformat(),)).fetchone()["n"]
         sold = self.conn.execute(
-            "SELECT COALESCE(SUM(netto),0) s, COUNT(*) n FROM portfolio"
-            " WHERE status LIKE 'verkauft%' AND verkauft_am >= ?",
-            (month_start.isoformat(),)).fetchone()
+            "SELECT COALESCE(SUM(sold_price - buy_price - COALESCE(fees_eur,0)),0) s, COUNT(*) n"
+            " FROM deal_feedback WHERE verdict='gekauft' AND sold_price IS NOT NULL AND sold_date >= ?",
+            (month_start.date().isoformat(),)).fetchone()
         hours = self.conn.execute(
             "SELECT substr(created_at,12,2) h, COUNT(*) n FROM events WHERE kind IN ('new','price_drop')"
             " AND created_at >= ? GROUP BY h ORDER BY n DESC LIMIT 5",
@@ -1472,9 +1472,9 @@ class DealbotApp(ctk.CTk if ctk else object):
         from .notify import VIENNA as _V
         month_start = datetime.now(_V).replace(day=1, hour=0, minute=0, second=0).astimezone(timezone.utc)
         row = self.conn.execute(
-            "SELECT COALESCE(SUM(netto),0) AS s, COUNT(*) AS n FROM portfolio"
-            " WHERE status LIKE 'verkauft%' AND verkauft_am >= ?",
-            (month_start.isoformat(),)).fetchone()
+            "SELECT COALESCE(SUM(sold_price - buy_price - COALESCE(fees_eur,0)),0) AS s, COUNT(*) AS n"
+            " FROM deal_feedback WHERE verdict='gekauft' AND sold_price IS NOT NULL AND sold_date >= ?",
+            (month_start.date().isoformat(),)).fetchone()
         net_month = f"   |   Netto {datetime.now(_V).strftime('%m/%Y')}: {row['s']:.0f} EUR ({row['n']} Verkäufe)"
         # beste Kauf-Zeiten (Top-3 Stunden der Events, letzte 30 Tage)
         since30 = db_module.utcnow() - timedelta(days=30)
