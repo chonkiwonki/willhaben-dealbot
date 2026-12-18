@@ -1,5 +1,5 @@
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -13,7 +13,7 @@ from willhaben_dealbot.config import Config, SearchProfile
 
 @pytest.fixture
 def now():
-    return datetime(2025, 1, 10, 12, 0, 0, tzinfo=timezone.utc)
+    return datetime(2025, 1, 10, 12, 0, 0, tzinfo=UTC)
 
 
 @pytest.fixture
@@ -49,7 +49,7 @@ def conn(tmp_path):
 @pytest.fixture
 def make_ad():
     def _make(ad_id="1", title="iPhone 14 128GB", price=499.0, minutes_ago=30):
-        created = datetime.now(timezone.utc) - timedelta(minutes=minutes_ago)
+        created = datetime.now(UTC) - timedelta(minutes=minutes_ago)
         return Ad(
             ad_id=ad_id,
             title=title,

@@ -1,9 +1,7 @@
-from datetime import timedelta
 
 from willhaben_dealbot import db as db_module
 from willhaben_dealbot import monitor
-from willhaben_dealbot.config import load_example_profiles
-from willhaben_dealbot.config import seed_config_from_example
+from willhaben_dealbot.config import load_example_profiles, seed_config_from_example
 
 
 def test_warmup_creates_price_stat_and_reports_progress(conn, cfg, make_ad, now):

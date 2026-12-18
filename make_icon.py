@@ -2,7 +2,6 @@
 """Generiert icon.ico (GUI-Style: akzentblaues abgerundetes Quadrat, weisses 'w'-Glyph).
 Nur stdlib. Ausfuehren: python make_icon.py  -> schreibt icon.ico"""
 import struct
-import zlib
 
 ACCENT = (31, 111, 235)     # GUI-Akzentblau #1f6feb
 WHITE = (255, 255, 255)
@@ -15,9 +14,7 @@ def rounded_rect_mask(size, radius):
         for x in range(size):
             cx = min(x, size - 1 - x)
             cy = min(y, size - 1 - y)
-            if cx >= radius or cy >= radius:
-                mask[y][x] = True
-            elif (radius - cx) ** 2 + (radius - cy) ** 2 <= radius ** 2:
+            if cx >= radius or cy >= radius or (radius - cx) ** 2 + (radius - cy) ** 2 <= radius ** 2:
                 mask[y][x] = True
     return mask
 
@@ -69,7 +66,7 @@ def main():
     offset = 6 + 16 * len(SIZES)
     entries = b""
     payload = b""
-    for size, dib in zip(SIZES, dibs):
+    for size, dib in zip(SIZES, dibs, strict=True):
         dim = 0 if size == 256 else size  # ICO: 0 bedeutet 256
         entries += struct.pack("<BBBBHHII", dim, dim, 0, 0, 1, 32, len(dib), offset)
         payload += dib

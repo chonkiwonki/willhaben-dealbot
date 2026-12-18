@@ -1,4 +1,3 @@
-import pytest
 
 from willhaben_dealbot.config import load_config
 
@@ -68,7 +67,7 @@ def test_broken_file_falls_back_to_bak(tmp_path):
     bak = tmp_path / "config.ini.bak"
     good = tmp_path / "config.ini"
     good.write_text("[DEFAULT]\nmin_interval_seconds = 60\n\n[search:p]\nkeywords = x\n", encoding="utf-8")
-    from willhaben_dealbot.config import save_config, Config
+    from willhaben_dealbot.config import Config, save_config
     save_config(Config(min_interval_seconds=99), bak)  # .bak mit anderem Wert
     good.write_text("[DEFAULT]\nGARBAGE ###", encoding="utf-8")  # kaputt
     cfg = load_config(good)
@@ -76,7 +75,7 @@ def test_broken_file_falls_back_to_bak(tmp_path):
 
 
 def test_save_config_roundtrip(tmp_path):
-    from willhaben_dealbot.config import save_config, Config, SearchProfile
+    from willhaben_dealbot.config import SearchProfile, save_config
     path = tmp_path / "config.ini"
     path.write_text(INI, encoding="utf-8")
     cfg = load_config(path)

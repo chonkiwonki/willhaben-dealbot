@@ -6,7 +6,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 USER_AGENT = "willhaben-dealbot/1.0 (privater willhaben.at Preis-Monitor; lokaler Nutzer)"
 SEARCH_URL = "https://www.willhaben.at/iapi/search"
@@ -131,7 +131,7 @@ def fetch_with_backoff(get_json, max_retries: int = MAX_RETRIES,
             wait = float(retry_after) if retry_after else delay
             sleep(min(max(wait, delay), max_seconds))
             delay = min(delay * 2, max_seconds)
-    raise ApiError(f"Anfrage nach {max_retries + 1} Versuchen fehlgeschlagen: {last_error}")  # noqa: E501
+    raise ApiError(f"Anfrage nach {max_retries + 1} Versuchen fehlgeschlagen: {last_error}")
 
 
 def build_search_params(profile, page: int = 1) -> dict:
@@ -177,19 +177,19 @@ def parse_created(value) -> datetime | None:
         ts = float(value)
         if ts > 1e12:
             ts /= 1000.0
-        return datetime.fromtimestamp(ts, tz=timezone.utc)
+        return datetime.fromtimestamp(ts, tz=UTC)
     text = str(value).strip()
     if not text:
         return None
     if text.isdigit():
         return parse_created(int(text))
     try:
-        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+        parsed = datetime.fromisoformat(text)  # ab Python 3.11 wird "Z" nativ verstanden
     except ValueError:
         return None
     if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
-    return parsed.astimezone(timezone.utc)
+        parsed = parsed.replace(tzinfo=UTC)
+    return parsed.astimezone(UTC)
 
 
 def _ad_attributes(entry: dict) -> dict:
@@ -279,7 +279,8 @@ def parse_search_response(data) -> list[Ad]:
 def http_head_status(url: str, timeout: int = 10) -> int | None:
     """HEAD-Request auf eine Anzeigen-URL. 404/410 = Anzeige weg, 200 = existiert noch,
     None = Netzwerkfehler (dann nicht als 'weg' werten)."""
-    import urllib.request, urllib.error
+    import urllib.error
+    import urllib.request
     try:
         req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": USER_AGENT})
         with urllib.request.urlopen(req, timeout=timeout) as r:
@@ -473,5 +474,7 @@ def search_ads_paged(profile, max_ads: int = 300, get_json=None, progress=None,
 def fetch_ad_detail(ad_id: str, get_json=None) -> dict:
     if get_json is None:
         url = AD_DETAIL_URL.format(ad_id=ad_id)
-        get_json = lambda: http_get_json(url)
+
+        def get_json():
+            return http_get_json(url)
     return fetch_with_backoff(get_json)

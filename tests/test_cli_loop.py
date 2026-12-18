@@ -1,9 +1,10 @@
 """Regression: cmd_run --once muss run_once genau einmal ausfuehren und zurueckkehren
 (frueher hing die while-Schleife in einer Endlosschleife)."""
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
-from willhaben_dealbot import cli, db as db_module
+from willhaben_dealbot import cli
+from willhaben_dealbot import db as db_module
 from willhaben_dealbot.api import Ad
 from willhaben_dealbot.config import Config, SearchProfile
 
@@ -35,7 +36,7 @@ def test_make_notifier_respects_notify_enabled():
 
 def test_profile_prices_limit_uses_recent_window(tmp_path):
     conn = db_module.connect(str(tmp_path / "t.db"))
-    now = datetime(2026, 12, 12, tzinfo=timezone.utc)
+    now = datetime(2026, 12, 12, tzinfo=UTC)
     for i in range(50):
         ad = Ad(ad_id=str(i), title=f"iPhone 13 {i}", price=float(100 + i),
                 created=now, url="https://www.willhaben.at/iad/x")

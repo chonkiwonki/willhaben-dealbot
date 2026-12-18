@@ -1,7 +1,7 @@
 """QA: Suchtreffer-Relevanz (Gratis, Zubehör, Kategorie, Keyword-im-Titel, Preisfenster)."""
-from datetime import timedelta
 
-from willhaben_dealbot import db as db_module, monitor
+from willhaben_dealbot import db as db_module
+from willhaben_dealbot import monitor
 from willhaben_dealbot.api import _parse_ad
 
 
@@ -17,7 +17,7 @@ def test_zero_price_is_no_price():
 
 def test_verschenken_title_skipped(conn, cfg, now):
     cfg.profiles[0].keywords = "iPhone 13"
-    cfg.default_exclude_keywords = ["zu verschenken"] + cfg.default_exclude_keywords
+    cfg.default_exclude_keywords = ["zu verschenken", *cfg.default_exclude_keywords]
     ads = [_ad("1", "iPhone 13 zu verschenken", 0), _ad("2", "iPhone 13", 300.0)]
     hits = monitor.scan_profile(conn, cfg.profiles[0], ads, now, extra_exclude=cfg.default_exclude_keywords)
     assert [h.ad.ad_id for h in hits] == ["2"]
@@ -25,7 +25,7 @@ def test_verschenken_title_skipped(conn, cfg, now):
 
 def test_huelle_in_title_caught_by_excludes(conn, cfg, now):
     cfg.profiles[0].keywords = "iPhone 13"
-    cfg.default_exclude_keywords = ["huelle", "case"] + cfg.default_exclude_keywords
+    cfg.default_exclude_keywords = ["huelle", "case", *cfg.default_exclude_keywords]
     ads = [_ad("1", "iPhone 13 Hülle Leder", 10.0), _ad("2", "iPhone 13", 300.0)]
     hits = monitor.scan_profile(conn, cfg.profiles[0], ads, now, extra_exclude=cfg.default_exclude_keywords)
     assert [h.ad.ad_id for h in hits] == ["2"]

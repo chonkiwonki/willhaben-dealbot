@@ -3,9 +3,11 @@ Seitensuche) und gebündeltes Commit in scan_profile (ein Commit pro Scan)."""
 
 import threading
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+from typing import ClassVar
 
-from willhaben_dealbot import api, db as db_module, monitor
+from willhaben_dealbot import api, monitor
+from willhaben_dealbot import db as db_module
 from willhaben_dealbot.api import Ad
 from willhaben_dealbot.config import SearchProfile
 
@@ -22,9 +24,9 @@ class _FakeResp:
 
 class _FakeConn:
     """Pro Instanz wird gleichzeitige request()-Nutzung gezaehlt (Race-Erkennung)."""
-    instances = []
-    max_active_per_conn = 0
-    lock = threading.Lock()
+    instances: ClassVar[list] = []
+    max_active_per_conn: ClassVar[int] = 0
+    lock: ClassVar = threading.Lock()
 
     def __init__(self, host, timeout=None):
         self.host = host
@@ -83,14 +85,14 @@ class _CountingConn:
 
 def _ad(ad_id, price=100.0, title="iPhone 13"):
     return Ad(ad_id=ad_id, title=title, price=price,
-              created=datetime(2026, 12, 12, tzinfo=timezone.utc),
+              created=datetime(2026, 12, 12, tzinfo=UTC),
               url="https://www.willhaben.at/iad/x")
 
 
 def test_scan_profile_batches_single_commit(tmp_path):
     conn = _CountingConn(db_module.connect(str(tmp_path / "t.db")))
     profile = SearchProfile(name="p1", keywords="iPhone 13", price_min=10, price_max=500)
-    now = datetime(2026, 12, 12, tzinfo=timezone.utc)
+    now = datetime(2026, 12, 12, tzinfo=UTC)
     ads = [_ad(str(i)) for i in range(20)]
     hits = monitor.scan_profile(conn, profile, ads, now)
     assert len(hits) == 20

@@ -1,0 +1,88 @@
+# Dev-Konfiguration (keine Runtime-Pflicht-Dependency).
+# ruff/mypy/pytest laufen lokal und in der Entwicklung mit diesen Einstellungen.
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = [
+    "E4", "E7", "E9",   # pycodestyle (Fehler)
+    "F",                # pyflakes
+    "I",                # isort
+    "UP",               # pyupgrade
+    "B",                # bugbear
+    "C4",               # comprehensions
+    "SIM",              # simplify
+    "RUF",              # ruff-spezifische Regeln
+    "S",                # bandit (Sicherheitsmuster)
+    "BLE",              # blind-except
+    "FURB",             # refurb
+    "EXE",              # shebang
+    "PLR0402",          # verschachtelte Imports (Namenskonflikte)
+]
+ignore = [
+    # Bewusst: breite `except Exception` in Monitor/GUI/Systray sind gewollt -
+    # die App darf nie crashen; Fehler werden geloggt (siehe Log/Tests).
+    "BLE001",
+    # Bewusst: `try-except-pass` an Stellen, wo Stillschweigen fachlich korrekt ist
+    # (z. B. optionale Windows-APIs, Aufrraeum-Pfade).
+    "S110",
+    # Bewusst: dealbot.py / dealbot_gui.py sind Entry-Points mit Shebang.
+    "EXE001",
+    # Bewusst: explizites try/except statt contextlib.suppress - so koennen
+    # kuenftig gezielt Logging-Hooks an den Aufraeum-Stellen eingefuegt werden.
+    "SIM105",
+    # Bewusst: urllib.request.urlopen IST der gewollte HTTP-Client (nur https-URLs
+    # aus eigenen Konstanten); Bandit-Fehlerpositiv.
+    "S310",
+    # Bewusst: random wird nur fuer Scan-Jitter/Backoff verwendet, nicht kryptografisch.
+    "S311",
+    # Bewusst: SQL-Strings werden nur aus internen Konstanten gebaut, alle
+    # Nutzereingaben gehen als gebundene Parameter ein.
+    "S608",
+    # Bewusst: subprocess nur in Tests/Dev-Skripten mit festen Argumenten.
+    "S603",
+    # Bewusst: deutsche UI-Texte verwenden absichtlich –, ℹ, ➕ etc.
+    "RUF001",
+    # Bewusst: dealbot_gui.py installiert den Crash-Handler VOR den Imports.
+    "E402",
+    # Lange Regex-/Hilfskonstanten und zu lange Zeilen in Doku-Strings sind ok.
+    "E501",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = [
+    "S101",     # assert ist in Tests der Normalfall
+    "PLR2004",  # Magic Values in Test-Fixtures sind ok
+    "S105", "S106",  # hartkodierte Dummy-Tokens in Tests
+]
+"diagnose_endpoints.py" = ["S101", "T201"]
+"make_icon.py" = ["T201"]
+
+[tool.mypy]
+python_version = "3.12"
+# Strikt wo moeglich, aber GUI-/Windows-Only-Module sind auf dem Dev-Rechner nicht installiert.
+follow_imports = "silent"
+warn_unused_ignores = false
+
+[[tool.mypy.overrides]]
+module = [
+    "customtkinter",
+    "winotify",
+    "pystray",
+    "winsound",
+    "PIL",
+    "PIL.*",
+    # wird vom CI (build-exe.yml) aus dem Tag generiert, lokal nicht vorhanden
+    "willhaben_dealbot._version",
+]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "live: Test gegen die echte willhaben.at-API. Kann wegen IP-Rate-Limit (HTTP 429) fehlschlagen und wird deshalb standardmaessig uebersprungen (Run mit: pytest -m live).",
+]
+# Live-API-Tests default aus, damit die Suite offline/CI-stabil gruen ist.
+addopts = "-m \"not live\""

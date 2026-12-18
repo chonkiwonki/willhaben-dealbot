@@ -1,9 +1,18 @@
+from datetime import UTC
+
 import pytest
 
 from willhaben_dealbot.monitor import Hit
-from willhaben_dealbot.notify import (AcousticAlert, MultiNotifier, NtfyNotifier,
-                                      _beep_wav_bytes, deal_body, deal_title,
-                                      format_price, minutes_since)
+from willhaben_dealbot.notify import (
+    AcousticAlert,
+    MultiNotifier,
+    NtfyNotifier,
+    _beep_wav_bytes,
+    deal_body,
+    deal_title,
+    format_price,
+    minutes_since,
+)
 
 
 def test_format_price():
@@ -12,8 +21,8 @@ def test_format_price():
 
 
 def test_minutes_since():
-    from datetime import datetime, timedelta, timezone
-    now = datetime(2025, 1, 10, 12, 0, tzinfo=timezone.utc)
+    from datetime import datetime, timedelta
+    now = datetime(2025, 1, 10, 12, 0, tzinfo=UTC)
     created = now - timedelta(minutes=42)
     assert minutes_since(created, now) == 42
     assert minutes_since(None, now) is None

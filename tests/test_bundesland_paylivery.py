@@ -3,9 +3,10 @@ DB-Migration auf bundesland/paylivery-Spalten."""
 
 import json
 import sqlite3
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
-from willhaben_dealbot import api, db as db_module
+from willhaben_dealbot import api
+from willhaben_dealbot import db as db_module
 from willhaben_dealbot.config import Config, load_config, save_config
 
 
@@ -74,9 +75,9 @@ def test_db_migration_adds_bundesland_paylivery_columns(tmp_path):
     assert "bundesland" in cols and "paylivery" in cols
     assert conn.execute("PRAGMA user_version").fetchone()[0] == db_module.SCHEMA_VERSION
     ad = api.Ad(ad_id="1", title="iPhone 13", price=300.0,
-                created=datetime(2026, 12, 12, tzinfo=timezone.utc),
+                created=datetime(2026, 12, 12, tzinfo=UTC),
                 url="https://www.willhaben.at/iad/x", bundesland="Wien", paylivery=True)
-    db_module.insert_ad(conn, ad, "p1", datetime(2026, 12, 12, tzinfo=timezone.utc))
+    db_module.insert_ad(conn, ad, "p1", datetime(2026, 12, 12, tzinfo=UTC))
     row = db_module.get_ad(conn, "1")
     assert row["bundesland"] == "Wien"
     assert row["paylivery"] == 1

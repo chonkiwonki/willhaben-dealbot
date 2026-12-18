@@ -58,7 +58,7 @@ def keyword_in_title(keywords: str, title: str) -> bool:
             return True
         if all(word in t for word in alt.split()):
             return True
-    return False if keywords.strip() else True
+    return not keywords.strip()
 
 
 def in_price_range(price: float | None, price_min: float | None, price_max: float | None) -> bool:
@@ -66,9 +66,7 @@ def in_price_range(price: float | None, price_min: float | None, price_max: floa
         return True  # Vb/gratis/kein Preis wird separat behandelt
     if price_min is not None and price < price_min:
         return False
-    if price_max is not None and price > price_max:
-        return False
-    return True
+    return not (price_max is not None and price > price_max)
 
 
 def ad_text(ad: Ad) -> str:
@@ -380,10 +378,10 @@ def risk_assessment(ad, median, sample_size, enabled=True) -> tuple[int, list]:
     if underpriced and any(f in desc for f in SCAM_REDFLAGS):
         score += 1
         flags.append("Zahlungs-/Versand-Rotflagge in Beschreibung")
-    if median is not None and median > 0 and sample_size >= MIN_SAMPLE_FOR_SCORE:
-        if (price is None or underpriced) and len((ad.description or "").strip()) < 40:
-            score += 1
-            flags.append("Kein Preis/stark unter Median + sehr kurze Beschreibung")
+    if (median is not None and median > 0 and sample_size >= MIN_SAMPLE_FOR_SCORE
+            and (price is None or underpriced) and len((ad.description or "").strip()) < 40):
+        score += 1
+        flags.append("Kein Preis/stark unter Median + sehr kurze Beschreibung")
     return min(score, 3), flags
 
 

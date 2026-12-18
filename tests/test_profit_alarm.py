@@ -1,13 +1,13 @@
 """Block 1: Netto-Gewinn-Alarm (EUR statt %), Toast-Titel, Ranking nach Netto."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime
 
-from willhaben_dealbot import db as db_module, monitor
+from willhaben_dealbot import monitor
 from willhaben_dealbot.api import Ad
 from willhaben_dealbot.config import Config, SearchProfile
 from willhaben_dealbot.notify import deal_title
 
-NOW = datetime(2026, 12, 12, tzinfo=timezone.utc)
+NOW = datetime(2026, 12, 12, tzinfo=UTC)
 
 
 def _cfg(**kw):

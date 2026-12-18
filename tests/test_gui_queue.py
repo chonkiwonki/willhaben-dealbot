@@ -3,8 +3,7 @@ GUI-Queue gelangen (damit die Deal-Tabelle alle Treffer zeigt), waehrend
 nur alarm-relevante Hits ueber den Notifier als ("alert", ...) laufen."""
 
 import queue
-import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 
@@ -15,13 +14,13 @@ from willhaben_dealbot.monitor import Hit
 
 @pytest.fixture()
 def gui_module():
-    import willhaben_dealbot.gui as gui
+    from willhaben_dealbot import gui
     return gui
 
 
 def _ad(ad_id="1", title="iPhone 13"):
     return Ad(ad_id=ad_id, title=title, price=300.0,
-              created=datetime(2026, 12, 12, tzinfo=timezone.utc),
+              created=datetime(2026, 12, 12, tzinfo=UTC),
               url="https://www.willhaben.at/iad/x")
 
 

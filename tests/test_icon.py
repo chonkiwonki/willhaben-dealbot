@@ -13,7 +13,7 @@ def test_icon_is_valid_dib_ico():
     assert reserved == 0 and typ == 1 and count == 6
     sizes = []
     for i in range(count):
-        w, h, _c, _r, planes, bpp, size, off = struct.unpack_from("<BBBBHHII", data, 6 + i * 16)
+        w, _h, _c, _r, planes, bpp, size, off = struct.unpack_from("<BBBBHHII", data, 6 + i * 16)
         assert planes == 1 and bpp == 32
         assert struct.unpack_from("<I", data, off)[0] == 40  # BITMAPINFOHEADER = DIB, kein PNG
         assert off + size <= len(data)

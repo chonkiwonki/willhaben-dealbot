@@ -1,10 +1,9 @@
-from datetime import datetime, timedelta, timezone
-from zoneinfo import ZoneInfo
+import logging
+from datetime import timedelta
 
 from willhaben_dealbot import monitor
 from willhaben_dealbot.cli import LOG_BACKUPS, LOG_MAX_BYTES, setup_logging
-from willhaben_dealbot.notify import vienna_now, minutes_since
-import logging
+from willhaben_dealbot.notify import minutes_since, vienna_now
 
 
 def test_vienna_timezone():
@@ -59,8 +58,9 @@ def test_urls_shortened_in_error_messages():
 
 
 def test_program_dir_and_bundled_example_config():
-    from willhaben_dealbot.config import bundled_file, program_dir, EXAMPLE_CONFIG
     import sys
+
+    from willhaben_dealbot.config import EXAMPLE_CONFIG, bundled_file, program_dir
     if not getattr(sys, "frozen", False):
         assert (program_dir() / "dealbot.py").is_file()
         assert (program_dir() / "willhaben_dealbot").is_dir()

@@ -4,26 +4,45 @@ import queue
 import random
 import threading
 import webbrowser
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from . import db as db_module
 from .api import Ad, search_ads, search_ads_paged
-from .config import (BUNDESLAENDER, PAYLIVERY_MODES, PROGRAM_DIR, Config, SearchProfile,
-                     bundled_file, load_config, resolve_data_dir, save_config,
-                     seed_config_from_example, validate_config)
 from .cli import setup_logging
+from .config import (
+    BUNDESLAENDER,
+    PAYLIVERY_MODES,
+    PROGRAM_DIR,
+    Config,
+    SearchProfile,
+    bundled_file,
+    load_config,
+    resolve_data_dir,
+    save_config,
+    seed_config_from_example,
+    validate_config,
+)
 from .monitor import buy_probability, calibration_hint, median_trend, run_once
-from .notify import (ICON_PATH, AcousticAlert, MultiNotifier, NtfyNotifier,
-                     WindowsToastNotifier, flash_window, vienna_now)
+from .notify import (
+    ICON_PATH,
+    AcousticAlert,
+    MultiNotifier,
+    Notifier,
+    NtfyNotifier,
+    WindowsToastNotifier,
+    flash_window,
+    vienna_now,
+)
 from .selftest import ampel, run_selftest
 
 try:
-    import customtkinter as ctk
     from tkinter import ttk
+
+    import customtkinter as ctk
 except ImportError:
-    ctk = None
-    ttk = None
+    ctk = None  # type: ignore[assignment]
+    ttk = None  # type: ignore[assignment]
 
 LOG_MAX_LINES = 200
 DEFAULT_CONFIG = PROGRAM_DIR / "config.ini"
@@ -48,9 +67,7 @@ def deal_row_visible(row: dict, min_score: float | None, profile_filter: str, se
         return False
     if min_score is not None and row["score_val"] is not None and row["score_val"] < min_score:
         return False
-    if search and search not in row["titel"].lower():
-        return False
-    return True
+    return not (search and search not in row["titel"].lower())
 
 
 def row_is_today(row: dict, today_prefix: str | None) -> bool:
@@ -58,7 +75,7 @@ def row_is_today(row: dict, today_prefix: str | None) -> bool:
 
 
 class QueueNotifier:
-    def __init__(self, out_queue: queue.Queue, notifier: "MultiNotifier | None"):
+    def __init__(self, out_queue: queue.Queue, notifier: MultiNotifier | None):
         self.out_queue = out_queue
         self.notifier = notifier
 
@@ -83,7 +100,7 @@ class QueueNotifier:
 
 class MonitorThread(threading.Thread):
     def __init__(self, cfg: Config, db_path: str, out_queue: queue.Queue,
-                 notifier: "MultiNotifier | None"):
+                 notifier: MultiNotifier | None):
         super().__init__(daemon=True)
         self.cfg = cfg
         self.db_path = db_path
@@ -134,7 +151,7 @@ class MonitorThread(threading.Thread):
         self.stop_event.set()
 
 
-class DealbotApp(ctk.CTk if ctk else object):
+class DealbotApp(ctk.CTk if ctk else object):  # type: ignore[misc]  # Basisklasse ist Laufzeit- abhaengig
     def __init__(self, config_path: str | Path = DEFAULT_CONFIG):
         super().__init__()
         self.config_path = Path(config_path)
@@ -166,7 +183,7 @@ class DealbotApp(ctk.CTk if ctk else object):
         self.cfg = cfg or load_config(self.config_path)
         db_path = self._resolve_db_path()
         self.conn = db_module.connect(db_path)
-        notifiers = []
+        notifiers: list[Notifier] = []
         self.ntfy = None
         if self.cfg.ntfy_topic:
             try:
@@ -196,7 +213,8 @@ class DealbotApp(ctk.CTk if ctk else object):
 
     def _check_update(self):
         """Prueft GitHub auf neuere Release-Version (read-only, nie blockierend)."""
-        import json as _json, urllib.request as _rq
+        import json as _json
+        import urllib.request as _rq
         try:
             req = _rq.Request("https://api.github.com/repos/chonkiwonki/willhaben-dealbot/releases/latest",
                               headers={"User-Agent": "willhaben-dealbot/1.0"})
@@ -516,7 +534,11 @@ class DealbotApp(ctk.CTk if ctk else object):
             price = r["price"]
             gone = r["kind"] == "gone"
             # Score/Gewinn beim Laden neu berechnen (sonst "-" nach Neustart)
-            from .monitor import compute_deal_score, expected_net_profit, MIN_SAMPLE_FOR_SCORE
+            from .monitor import (
+                MIN_SAMPLE_FOR_SCORE,
+                compute_deal_score,
+                expected_net_profit,
+            )
             stat = db_module.get_price_stat(self.conn, r["profile"])
             if stat and stat["sample_size"] >= MIN_SAMPLE_FOR_SCORE and price:
                 score_val = compute_deal_score(price, stat["median"])
@@ -547,7 +569,8 @@ class DealbotApp(ctk.CTk if ctk else object):
             ss = stat["sample_size"] if stat else 0
             ad_like = Ad(ad_id=r["ad_id"], title=r["titel"], price=r["preis_val"] if r["preis_val"] >= 0 else None,
                          created=None, url=r["url"])
-            r["risiko"], flags = risk_assessment(ad_like, median, ss, enabled=self.cfg.scam_check_enabled)
+            scam_enabled = self.cfg.scam_check_enabled if self.cfg is not None else True
+            r["risiko"], _flags = risk_assessment(ad_like, median, ss, enabled=scam_enabled)
             r["risiko_txt"] = f"⚠{r['risiko']}" if r["risiko"] >= 1 else ""
             fb = db_module.get_feedback_for_ad(self.conn, r["ad_id"])
             r["fb"] = fb["verdict"] if fb else ""
@@ -662,6 +685,7 @@ class DealbotApp(ctk.CTk if ctk else object):
 
     def _show_price_history(self, row):
         import tkinter.messagebox as mb
+
         from . import db as dbm
         hist = dbm.price_history(self.conn, row["ad_id"])
         if not hist:
@@ -700,6 +724,7 @@ class DealbotApp(ctk.CTk if ctk else object):
 
     def _show_deal_details(self, row):
         import tkinter.messagebox as mb
+
         from . import db as dbm
         hist = dbm.price_history(self.conn, row["ad_id"])
         fb = dbm.get_feedback_for_ad(self.conn, row["ad_id"])
@@ -715,9 +740,10 @@ class DealbotApp(ctk.CTk if ctk else object):
 
     def export_monthly_report(self):
         from tkinter import filedialog
+
         from .notify import VIENNA
         month = datetime.now(VIENNA).strftime("%Y-%m")
-        month_start = datetime.now(VIENNA).replace(day=1, hour=0, minute=0).astimezone(timezone.utc)
+        month_start = datetime.now(VIENNA).replace(day=1, hour=0, minute=0).astimezone(UTC)
         path = filedialog.asksaveasfilename(
             parent=self, initialfile=f"dealbot-report-{month}.txt", defaultextension=".txt",
             filetypes=[("Text", "*.txt"), ("CSV", "*.csv")])
@@ -831,6 +857,7 @@ class DealbotApp(ctk.CTk if ctk else object):
 
     def _mark_sold(self, row):
         import tkinter.simpledialog as sd
+
         from . import db as dbm
         price = sd.askstring("Verkauft", "Verkaufspreis (EUR):", parent=self)
         date = sd.askstring("Verkauft", "Verkaufsdatum (JJJJ-MM-TT, leer = heute):", parent=self)
@@ -870,6 +897,7 @@ class DealbotApp(ctk.CTk if ctk else object):
 
     def _mark_listed(self, row):
         import tkinter.simpledialog as sd
+
         from . import db as dbm
         date = sd.askstring("Eingestellt", "Eingestellt am (JJJJ-MM-TT, leer = heute):", parent=self)
         listed_date = (date or "").strip() or dbm.utcnow().date().isoformat()
@@ -941,6 +969,7 @@ class DealbotApp(ctk.CTk if ctk else object):
     def export_portfolio_csv(self):
         import csv
         from tkinter import filedialog
+
         from . import db as dbm
         path = filedialog.asksaveasfilename(
             parent=self, initialdir=str(Path.home() / "Downloads"), initialfile="willhaben-portfolio.csv",
@@ -1074,7 +1103,8 @@ class DealbotApp(ctk.CTk if ctk else object):
             pass
 
     def _resolve_db_path(self) -> str:
-        path = Path(self.cfg.db_path)
+        cfg = self.cfg
+        path = Path(cfg.db_path if cfg is not None else "data/dealbot.db")
         if not path.is_absolute():
             try:
                 path = resolve_data_dir() / path.name
@@ -1107,7 +1137,6 @@ class DealbotApp(ctk.CTk if ctk else object):
                                      "- Deal-Liste leeren\n- Datenbank (Anzeigen, Events, Mediane, Feedback) löschen\n"
                                      "- Filter auf Alle/egal, Benachrichtigungen aus", parent=self):
             return
-        from . import db as dbm
         for table in ("ads", "events", "price_stats", "deal_feedback", "state", "watchlist"):
             self.conn.execute(f"DELETE FROM {table}")
         self.conn.commit()
@@ -1134,8 +1163,7 @@ class DealbotApp(ctk.CTk if ctk else object):
     def _switch_theme(self, mode):
         ctk.set_appearance_mode({"System": "system", "dunkel": "dark", "hell": "light"}[mode])
         try:
-            self.conn  # state-Tabelle fuer Persistenz
-            db_module.set_state(self.conn, "theme", mode)
+            db_module.set_state(self.conn, "theme", mode)  # Persistenz in der state-Tabelle
             self.conn.commit()
         except Exception:
             pass
@@ -1462,7 +1490,7 @@ class DealbotApp(ctk.CTk if ctk else object):
 
     def _refresh_stats(self):
         from .notify import VIENNA
-        today = datetime.now(VIENNA).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
+        today = datetime.now(VIENNA).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(UTC)
         deals_today = db_module.count_events_since(self.conn, today)  # nur new/price_drop
         active = sum(1 for p in self.cfg.profiles if p.enabled)
         profile = self.stats_profile_var.get() if hasattr(self, "stats_profile_var") else ""
@@ -1482,7 +1510,7 @@ class DealbotApp(ctk.CTk if ctk else object):
                 bl_median = f"   |   Median {bl}: {mb:.2f} EUR"
         # Netto-Report: verkaufte Portfolio-Positionen diesen Monat
         from .notify import VIENNA as _V
-        month_start = datetime.now(_V).replace(day=1, hour=0, minute=0, second=0).astimezone(timezone.utc)
+        month_start = datetime.now(_V).replace(day=1, hour=0, minute=0, second=0).astimezone(UTC)
         row = self.conn.execute(
             "SELECT COALESCE(SUM(sold_price - buy_price - COALESCE(fees_eur,0)),0) AS s, COUNT(*) AS n"
             " FROM deal_feedback WHERE verdict='gekauft' AND sold_price IS NOT NULL AND sold_date >= ?",

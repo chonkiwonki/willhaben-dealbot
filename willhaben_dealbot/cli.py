@@ -12,7 +12,7 @@ from . import db as db_module
 from .api import search_ads, search_ads_paged
 from .config import PROGRAM_DIR, load_config, resolve_data_dir
 from .monitor import run_once
-from .notify import MultiNotifier, NtfyNotifier, WindowsToastNotifier, format_price
+from .notify import MultiNotifier, Notifier, NtfyNotifier, WindowsToastNotifier, format_price
 
 log = logging.getLogger("willhaben_dealbot")
 
@@ -76,7 +76,7 @@ def _make_notifier(cfg) -> MultiNotifier | None:
     if not cfg.notify_enabled:
         log.info("Benachrichtigungen deaktiviert (notify_enabled = nein) - Treffer werden nur protokolliert.")
         return None
-    notifiers = []
+    notifiers: list[Notifier] = []
     if cfg.ntfy_topic:
         notifiers.append(NtfyNotifier(cfg.ntfy_topic))
     notifiers.append(WindowsToastNotifier(sound=cfg.sound_enabled))

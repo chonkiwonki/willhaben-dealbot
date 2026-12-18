@@ -89,8 +89,8 @@ def test_compute_deal_score():
 
 
 def test_is_alarm_relevant():
-    from willhaben_dealbot.monitor import Hit
     from willhaben_dealbot.api import Ad
+    from willhaben_dealbot.monitor import Hit
     ad = Ad(ad_id="1", title="t", price=400.0, created=None, url="u")
     assert is_alarm_relevant(Hit(kind="price_drop", ad=ad, profile="p"), 35.0, sample_size=25) is True
     assert is_alarm_relevant(Hit(kind="new", ad=ad, profile="p", deal_score=40.0), 35.0, sample_size=25) is True
@@ -156,6 +156,7 @@ def test_no_repeat_alarm_within_24h(conn, cfg, make_ad, now, seed_stats):
 
 def test_silent_failure_warns_after_2h_without_results(conn, cfg, make_ad, now, seed_stats):
     from datetime import timedelta
+
     from willhaben_dealbot import monitor
     seed_stats("iphone", 25, 500.0)
     monitor.scan_profile(conn, cfg.profiles[0], [make_ad("1", price=500.0)], now)

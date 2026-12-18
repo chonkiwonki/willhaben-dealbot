@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import sqlite3
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS ads (
@@ -71,7 +71,7 @@ CLEANUP_DAYS = 90
 
 
 def utcnow() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def migrate(conn: sqlite3.Connection) -> None:
@@ -357,9 +357,9 @@ def portfolio_rows(conn: sqlite3.Connection) -> list[dict]:
                 d0 = datetime.fromisoformat(r["created_at"])
                 d1 = datetime.fromisoformat(r["sold_date"])
                 if d0.tzinfo is None:
-                    d0 = d0.replace(tzinfo=timezone.utc)
+                    d0 = d0.replace(tzinfo=UTC)
                 if d1.tzinfo is None:
-                    d1 = d1.replace(tzinfo=timezone.utc)
+                    d1 = d1.replace(tzinfo=UTC)
                 hold_days = max(0, (d1 - d0).days)
             except (ValueError, TypeError):
                 hold_days = None

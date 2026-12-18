@@ -1,12 +1,12 @@
 """Block 3: Scam-/Risiko-Warnung (0-3), Toast-ACHTUNG ab Stufe 2, kein False-Positive bei guten Deals."""
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from willhaben_dealbot import monitor
 from willhaben_dealbot.api import Ad
 from willhaben_dealbot.notify import deal_title
 
-NOW = datetime(2026, 12, 12, tzinfo=timezone.utc)
+NOW = datetime(2026, 12, 12, tzinfo=UTC)
 
 
 def _ad(price=300.0, desc="Top Zustand, siehe Fotos, gerne Abholung in Wien"):
@@ -34,13 +34,13 @@ def test_underpriced_plus_redflag():
 
 def test_underpriced_plus_short_desc():
     ad = _ad(price=500.0, desc="Top!")
-    score, flags = monitor.risk_assessment(ad, median=1000.0, sample_size=25)
+    score, _flags = monitor.risk_assessment(ad, median=1000.0, sample_size=25)
     assert score == 2  # underpriced + kurz
 
 
 def test_no_price_short_desc():
     ad = _ad(price=None, desc="Vb")
-    score, flags = monitor.risk_assessment(ad, median=1000.0, sample_size=25)
+    score, _flags = monitor.risk_assessment(ad, median=1000.0, sample_size=25)
     assert score == 1
 
 

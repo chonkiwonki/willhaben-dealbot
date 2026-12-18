@@ -1,13 +1,13 @@
 """Block 2: Portfolio-Tracker (Migration v3->v4, mark_sold/mark_listed, Aggregationen)."""
 
 import sqlite3
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 
 from willhaben_dealbot import db as db_module
 
-NOW = datetime(2026, 12, 10, 10, 0, 0, tzinfo=timezone.utc)
+NOW = datetime(2026, 12, 10, 10, 0, 0, tzinfo=UTC)
 
 
 def test_migration_adds_url_and_watchlist(tmp_path):
@@ -47,11 +47,11 @@ def test_mark_listed(conn):
 
 
 def test_portfolio_summary_aggregates(conn):
-    db_module.record_feedback(conn, "1", "p1", "gekauft", 300.0, datetime(2026, 12, 1, tzinfo=timezone.utc))
+    db_module.record_feedback(conn, "1", "p1", "gekauft", 300.0, datetime(2026, 12, 1, tzinfo=UTC))
     db_module.mark_sold(conn, "1", 450.0, "2026-12-11", fees=0.0)   # +150, 10 Tage
-    db_module.record_feedback(conn, "2", "p1", "gekauft", 200.0, datetime(2026, 12, 5, tzinfo=timezone.utc))
+    db_module.record_feedback(conn, "2", "p1", "gekauft", 200.0, datetime(2026, 12, 5, tzinfo=UTC))
     db_module.mark_sold(conn, "2", 260.0, "2026-12-15", fees=10.0)  # +50, 10 Tage
-    db_module.record_feedback(conn, "3", "p2", "gekauft", 100.0, datetime(2026, 12, 8, tzinfo=timezone.utc))  # aktiv
+    db_module.record_feedback(conn, "3", "p2", "gekauft", 100.0, datetime(2026, 12, 8, tzinfo=UTC))  # aktiv
     summ = db_module.portfolio_summary(conn)
     assert summ["total_net"] == 200.0
     assert summ["bound_capital"] == 100.0

@@ -43,9 +43,11 @@ def resolve_data_dir(base: Path | None = None) -> Path:
 def bundled_file(name: str) -> Path:
     """Datei aus dem PyInstaller-Bundle (_MEIPASS) oder aus dem Programmordner."""
     if getattr(sys, "frozen", False):
-        candidate = Path(sys._MEIPASS) / name
-        if candidate.is_file():
-            return candidate
+        meipass = getattr(sys, "_MEIPASS", None)  # nur im PyInstaller-Bundle gesetzt
+        if meipass:
+            candidate = Path(meipass) / name
+            if candidate.is_file():
+                return candidate
     return PROGRAM_DIR / name
 
 

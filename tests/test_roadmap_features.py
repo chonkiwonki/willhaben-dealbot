@@ -1,13 +1,14 @@
 """Roadmap-Features: Gone-Erkennung, Reserviert-Ausschluss, Config-Validierung,
 Preisverlauf, Trend, Nur-Deals-Filter, konkrete Schwellen-Empfehlung."""
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
-from willhaben_dealbot import db as db_module, monitor
+from willhaben_dealbot import db as db_module
+from willhaben_dealbot import monitor
 from willhaben_dealbot.api import Ad
 from willhaben_dealbot.config import Config, SearchProfile, validate_config
 from willhaben_dealbot.gui import deal_row_visible
 
-NOW = datetime(2026, 12, 12, tzinfo=timezone.utc)
+NOW = datetime(2026, 12, 12, tzinfo=UTC)
 
 
 def _ad(i, price=300.0, title="iPhone 14"):
@@ -108,7 +109,7 @@ def test_count_events_since_excludes_gone_by_default(conn, now):
 
 
 def test_save_config_creates_backup(tmp_path):
-    from willhaben_dealbot.config import Config, save_config, load_config
+    from willhaben_dealbot.config import Config, load_config, save_config
     path = tmp_path / "config.ini"
     save_config(Config(), path)
     save_config(Config(min_interval_seconds=30), path)
@@ -169,7 +170,7 @@ def test_watchlist_hit_in_scan(conn, now):
 
 def test_high_priority_when_score_and_paylivery(conn, now, monkeypatch):
     monkeypatch.setattr(monitor, "MIN_SAMPLE_FOR_SCORE", 1)  # 1 Anzeige reicht im Test
-    profile = _cfg().profiles[0]
+    _profile = _cfg().profiles[0]
     ad = Ad(ad_id="9", title="iPhone 14", price=200.0, created=now,
             url="u", paylivery=True)
     other = Ad(ad_id="8", title="iPhone 14", price=600.0, created=now, url="u")
@@ -233,7 +234,8 @@ def test_watchlist_hit_is_alarm_relevant():
 def test_gone_only_on_404_not_on_200_or_error(conn, now):
     profile = _cfg().profiles[0]
     old = now - timedelta(hours=2)
-    a = _ad("1"); a.url = "https://www.willhaben.at/iad/x-1/"
+    a = _ad("1")
+    a.url = "https://www.willhaben.at/iad/x-1/"
     db_module.insert_ad(conn, a, "p1", old)
     # 200 = lebt noch -> nicht weg
     assert monitor.detect_gone_ads(conn, profile, [], now, head_fn=lambda u: 200) == []
@@ -245,7 +247,8 @@ def test_gone_only_on_404_not_on_200_or_error(conn, now):
 
 def test_gone_when_page_says_sold(conn, now):
     profile = _cfg().profiles[0]
-    a = _ad("1"); a.url = "https://www.willhaben.at/iad/x-1/"
+    a = _ad("1")
+    a.url = "https://www.willhaben.at/iad/x-1/"
     db_module.insert_ad(conn, a, "p1", now - timedelta(hours=2))
     # 200 + Seite sagt "reserviert" -> weg
     assert monitor.detect_gone_ads(conn, profile, [], now,

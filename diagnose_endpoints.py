@@ -91,9 +91,9 @@ def probe(name, url, delay=1.0):
 
 
 def analyse_next_data(html):
-    m = re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', html, re.S)
+    m = re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', html, re.DOTALL)
     if not m:
-        chunks = re.findall(r'self\.__next_f\.push\(\[1,\s*"(.*?)"\]', html, re.S)
+        chunks = re.findall(r'self\.__next_f\.push\(\[1,\s*"(.*?)"\]', html, re.DOTALL)
         print(f"\n== __NEXT_DATA__ nicht gefunden. {len(chunks)} next_f-Streaming-Chunks gefunden.")
         print("   Rekonstruktion: Chunks unescapen, aneinanderhaengen, JSON parsen.")
         return
@@ -110,8 +110,8 @@ def analyse_next_data(html):
         if depth > 6 or len(found) >= 5:
             return
         if isinstance(obj, dict):
-            keys = {k.lower() for k in obj.keys()}
-            if any("price" in k for k in keys) and any(k in ("id", "adid", "advertid", "ad_id") for k in keys):
+            keys = {k.lower() for k in obj}
+            if any("price" in k for k in keys) and any(k in {"id", "adid", "advertid", "ad_id"} for k in keys):
                 found.append(path)
             for k, v in obj.items():
                 walk(v, f"{path}.{k}", depth + 1)
@@ -135,7 +135,7 @@ def main():
 
     html_body = None
     for name, url in ENDPOINTS:
-        status, ctype, body = probe(name, url)
+        status, _ctype, body = probe(name, url)
         if url == SEARCH_HTML and status == 200:
             html_body = body
 

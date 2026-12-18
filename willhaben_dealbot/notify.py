@@ -5,13 +5,15 @@ import struct
 import urllib.error
 import urllib.request
 import webbrowser
-from datetime import datetime, timedelta, timezone
+from collections.abc import Sequence
+from datetime import datetime, timedelta, timezone, tzinfo
+from typing import Any, Protocol
 
 from .config import bundled_file
 
 try:
     from zoneinfo import ZoneInfo
-    VIENNA = ZoneInfo("Europe/Vienna")
+    VIENNA: tzinfo = ZoneInfo("Europe/Vienna")
 except Exception:
     VIENNA = timezone(timedelta(hours=1), name="CET")  # Fallback, falls tzdata fehlt
 NTFY_BASE_URL = "https://ntfy.sh"
@@ -74,6 +76,14 @@ def _post(url: str, body: str, headers: dict, timeout: int = 30) -> bool:
         raise RuntimeError(f"HTTP-POST fehlgeschlagen ({short_url(url)}): {exc}") from exc
 
 
+class Notifier(Protocol):
+    """Gemeinsames Interface aller Benachrichtigungskanaele (ntfy, Windows-Toast)."""
+
+    def notify(self, hit) -> bool: ...
+
+    def send_message(self, text: str) -> bool: ...
+
+
 class NtfyNotifier:
     """Benachrichtigung über ntfy.sh (HTTP POST an https://ntfy.sh/{topic})."""
 
@@ -103,8 +113,8 @@ class WindowsToastNotifier:
 
     def __init__(self, sound: bool = True):
         self.sound = sound
-        self._Notification = None
-        self._audio = None
+        self._Notification: Any = None
+        self._audio: Any = None
         if self._is_windows():
             from winotify import Notification, audio
             self._Notification = Notification
@@ -157,8 +167,8 @@ class WindowsToastNotifier:
 
 
 class MultiNotifier:
-    def __init__(self, notifiers: list):
-        self.notifiers = [n for n in notifiers if n is not None]
+    def __init__(self, notifiers: Sequence[Notifier | None]):
+        self.notifiers: list[Notifier] = [n for n in notifiers if n is not None]
 
     def notify(self, hit) -> bool:
         results = []

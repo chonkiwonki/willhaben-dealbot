@@ -4,7 +4,8 @@ from datetime import timedelta
 
 import pytest
 
-from willhaben_dealbot import api, db as db_module, monitor
+from willhaben_dealbot import api, monitor
+from willhaben_dealbot import db as db_module
 
 
 def _html_with_next_data(payload):

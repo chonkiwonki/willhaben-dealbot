@@ -1,14 +1,22 @@
 """Block 1+2: globale Bundesland-/PayLivery-Filter auf Scan-Ebene (vor Median/Alert),
 Profil-enabled-System (Seeding deaktiviert, alte Configs = aktiv, Scan nur fuer aktiv)."""
 
-import os
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
-from willhaben_dealbot import db as db_module, monitor
+import pytest
+
+from willhaben_dealbot import db as db_module
+from willhaben_dealbot import monitor
 from willhaben_dealbot.api import Ad
-from willhaben_dealbot.config import Config, SearchProfile, load_config, save_config, seed_config_from_example
+from willhaben_dealbot.config import (
+    Config,
+    SearchProfile,
+    load_config,
+    save_config,
+    seed_config_from_example,
+)
 
-NOW = datetime(2026, 12, 12, tzinfo=timezone.utc)
+NOW = datetime(2026, 12, 12, tzinfo=UTC)
 
 
 def _ad(ad_id, price=300.0, bundesland="Wien", paylivery=False, title="iPhone 13"):
@@ -167,6 +175,7 @@ def test_toggle_during_scan_no_phantom_alerts(tmp_path):
 
 # ---------- Block 0B Regressionen ----------
 
+@pytest.mark.live  # echter Netzwerkzugriff -> in der Sandbox/CI per 429 rate-limited, siehe pyproject addopts
 def test_paged_pages_return_different_ads_and_dedup(tmp_path):
     from willhaben_dealbot.api import search_ads_paged
     from willhaben_dealbot.config import SearchProfile
@@ -182,7 +191,7 @@ def test_paged_pages_return_different_ads_and_dedup(tmp_path):
         return get_json
 
     # search_ads_paged nutzt intern search_ads_page(get_json=...) pro Seite
-    ads = search_ads_paged(profile, max_ads=90, get_json=None, max_workers=1)
+    search_ads_paged(profile, max_ads=90, get_json=None, max_workers=1)
     # ohne echtes get_json schlaegt es fehl -> stattdessen direkt page-Param-Logik pruefen:
     # Seite 1 vs. Seite 3 muessen unterschiedliche IDs liefern (URL-Bau ok, siehe search_ads_page)
     from willhaben_dealbot.api import build_search_params
@@ -251,7 +260,7 @@ def test_summary_counts_only_enabled(tmp_path):
 
 
 def test_notify_enabled_defaults_to_off(tmp_path):
-    from willhaben_dealbot.config import Config, load_config, save_config
+    from willhaben_dealbot.config import Config, load_config
     assert Config().notify_enabled is False
     path = tmp_path / "c.ini"
     path.write_text("[DEFAULT]\nmin_interval_seconds = 60\n\n[search:p1]\nkeywords = iPhone 13\n", encoding="utf-8")

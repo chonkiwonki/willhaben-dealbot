@@ -24,7 +24,7 @@ def test_long_run_memory_stable(conn, cfg, make_ad, now):
     tracemalloc.start()
     snap1 = tracemalloc.take_snapshot()
     t = now
-    for i in range(300):
+    for _ in range(300):
         t = t + timedelta(seconds=2)
         monitor.run_once(cfg, conn, lambda p: ads, now=t, warnings=[])
     snap2 = tracemalloc.take_snapshot()
@@ -63,5 +63,5 @@ def test_keepalive_session_reconnects(monkeypatch):
 
     import http.client
     monkeypatch.setattr(http.client, "HTTPSConnection", FakeConn)
-    status, body, _ra = session.get("https://www.willhaben.at/iapi/search?x=1", {}, 10)
+    status, _body, _ra = session.get("https://www.willhaben.at/iapi/search?x=1", {}, 10)
     assert status == 200 and calls["n"] == 2  # erster Versuch fehlgeschlagen, Reconnect

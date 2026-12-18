@@ -1,7 +1,12 @@
 import pytest
 
 from willhaben_dealbot import api
-from willhaben_dealbot.api import ApiError, fetch_with_backoff, parse_created, parse_search_response
+from willhaben_dealbot.api import (
+    ApiError,
+    fetch_with_backoff,
+    parse_created,
+    parse_search_response,
+)
 
 
 def test_build_search_params(profile):

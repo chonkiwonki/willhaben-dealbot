@@ -1,8 +1,6 @@
 """Integrations-Smoke-Test: kompletter Monitoring-Durchlauf mit gemockten API-Antworten."""
 from datetime import timedelta
 
-import pytest
-
 from willhaben_dealbot import db as db_module
 from willhaben_dealbot import monitor
 from willhaben_dealbot.api import ApiError, parse_search_response
@@ -24,7 +22,7 @@ def test_smoke_full_cycle(conn, cfg, now, seed_stats):
         def notify(self, hit):
             sent.append(hit)
 
-    profile = cfg.profiles[0]
+    _profile = cfg.profiles[0]
 
     responses = iter([
         _payload([_entry(1, "iPhone 14 top", 1000.0), _entry(2, "iPhone 14 ok", 650.0),
@@ -77,10 +75,9 @@ def test_smoke_full_cycle(conn, cfg, now, seed_stats):
 
 
 def test_smoke_umlauts_and_special_chars(conn, cfg, now):
-    from willhaben_dealbot.notify import deal_body, deal_title
-    from willhaben_dealbot.monitor import Hit
     from willhaben_dealbot.api import Ad
-    from willhaben_dealbot.notify import vienna_now
+    from willhaben_dealbot.monitor import Hit
+    from willhaben_dealbot.notify import deal_body, deal_title, vienna_now
     ad = Ad(ad_id="9", title="Müsliriegel ☕ & <Co> 100% „neu“", price=12.5,
             created=vienna_now() - timedelta(minutes=7), url="https://www.willhaben.at/iad/9")
     hit = Hit(kind="new", ad=ad, profile="p", deal_score=33.0, median=18.0)
