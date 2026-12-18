@@ -25,7 +25,9 @@ NO_PRICE_MARKERS = ("vb", "auf anfrage", "anfrage", "zu verschenken", "gratis", 
 
 
 class ApiError(RuntimeError):
-    pass
+    def __init__(self, msg: str, retry_after: float | None = None):
+        super().__init__(msg)
+        self.retry_after = retry_after
 
 
 class UnexpectedSchemaError(ApiError):
@@ -78,7 +80,8 @@ class _KeepAliveSession:
             try:
                 conn.request("GET", path, headers=headers)
                 resp = conn.getresponse()
-                return resp.status, resp.read()
+                retry_after = resp.getheader("Retry-After") if resp.status == 429 else None
+                return resp.status, resp.read(), retry_after
             except Exception:
                 try:
                     conn.close()
@@ -98,11 +101,12 @@ def http_get_json(url: str, params: dict | None = None, timeout: int = DEFAULT_T
     if params:
         url = f"{url}?{urllib.parse.urlencode(params)}"
     try:
-        status, body = _SESSION.get(url, {"User-Agent": USER_AGENT, "Accept": "application/json"}, timeout)
+        status, body, retry_after = _SESSION.get(url, {"User-Agent": USER_AGENT, "Accept": "application/json"}, timeout)
     except Exception as exc:
         raise ApiError(f"Netzwerkfehler ({short_url(url)}): {exc}") from exc
     if status >= 400:
-        raise ApiError(f"HTTP {status} ({short_url(url)})")
+        raise ApiError(f"HTTP {status} ({short_url(url)})",
+                       retry_after=(float(retry_after) if status == 429 and retry_after else None))
     try:
         return json.loads(body.decode("utf-8"))
     except json.JSONDecodeError as exc:
@@ -122,7 +126,10 @@ def fetch_with_backoff(get_json, max_retries: int = MAX_RETRIES,
             last_error = exc
             if attempt >= max_retries:
                 break
-            sleep(delay)
+            # 429: Retry-After respektieren, sonst normales Backoff
+            retry_after = getattr(exc, "retry_after", None)
+            wait = float(retry_after) if retry_after else delay
+            sleep(min(max(wait, delay), max_seconds))
             delay = min(delay * 2, max_seconds)
     raise ApiError(f"Anfrage nach {max_retries + 1} Versuchen fehlgeschlagen: {last_error}")  # noqa: E501
 
@@ -287,11 +294,12 @@ def http_get_text(url: str, params: dict | None = None, timeout: int = DEFAULT_T
     if params:
         url = f"{url}?{urllib.parse.urlencode(params)}"
     try:
-        status, body = _SESSION.get(url, {"User-Agent": USER_AGENT, "Accept": "text/html"}, timeout)
+        status, body, retry_after = _SESSION.get(url, {"User-Agent": USER_AGENT, "Accept": "text/html"}, timeout)
     except Exception as exc:
         raise ApiError(f"Netzwerkfehler ({short_url(url)}): {exc}") from exc
     if status >= 400:
-        raise ApiError(f"HTTP {status} ({short_url(url)})")
+        raise ApiError(f"HTTP {status} ({short_url(url)})",
+                       retry_after=(float(retry_after) if status == 429 and retry_after else None))
     return body.decode("utf-8", errors="replace")
 
 

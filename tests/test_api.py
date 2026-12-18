@@ -220,3 +220,29 @@ def test_search_ads_page_all_endpoints_fail_shows_paths(profile, monkeypatch):
     assert "/iad/kaufen-und-verkaufen/marktplatz" in msg
     assert "/iapi/search" in msg
     assert "keyword" not in msg
+
+
+def test_backoff_respects_retry_after_on_429():
+    from willhaben_dealbot.api import ApiError, fetch_with_backoff
+    sleeps = []
+    calls = {"n": 0}
+
+    def flaky():
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise ApiError("HTTP 429", retry_after=42.0)
+        return {"ok": True}
+
+    out = fetch_with_backoff(flaky, base_seconds=5, max_seconds=120, sleep=sleeps.append)
+    assert out == {"ok": True}
+    assert sleeps and sleeps[0] == 42.0  # Retry-After statt normalem Backoff
+
+
+def test_empty_db_file_is_recreated(tmp_path):
+    from willhaben_dealbot import db as db_module
+    path = tmp_path / "leer.db"
+    path.write_bytes(b"")  # 0-Byte-Datei
+    conn = db_module.connect(str(path))
+    db_module.migrate(conn)
+    cols = [r["name"] for r in conn.execute("PRAGMA table_info(ads)").fetchall()]
+    assert "ad_id" in cols and "url" in cols

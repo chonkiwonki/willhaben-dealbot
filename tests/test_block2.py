@@ -63,5 +63,5 @@ def test_keepalive_session_reconnects(monkeypatch):
 
     import http.client
     monkeypatch.setattr(http.client, "HTTPSConnection", FakeConn)
-    status, body = session.get("https://www.willhaben.at/iapi/search?x=1", {}, 10)
+    status, body, _ra = session.get("https://www.willhaben.at/iapi/search?x=1", {}, 10)
     assert status == 200 and calls["n"] == 2  # erster Versuch fehlgeschlagen, Reconnect
