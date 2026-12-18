@@ -401,18 +401,30 @@ GONE_AFTER_SECONDS = 120  # erst 'weg' nach 2 Scan-Intervallen (2x60s) nicht ges
 
 
 def detect_gone_ads(conn, profile, current_ads: list[Ad], now: datetime,
-                    gone_after_seconds: int = GONE_AFTER_SECONDS) -> list:
+                    gone_after_seconds: int = GONE_AFTER_SECONDS,
+                    head_fn=None) -> list:
     """Anzeigen, die frueher gesehen, jetzt aber nicht mehr in den Ergebnissen sind,
     bekommen einmalig ein 'gone'-Event (nicht mehr verfügbar)."""
     current_ids = {a.ad_id for a in current_ads}
     cutoff = (now - timedelta(seconds=gone_after_seconds)).isoformat()
     rows = conn.execute(
-        "SELECT ad_id FROM ads WHERE profile = ? AND last_seen < ?", (profile.name, cutoff)).fetchall()
+        "SELECT ad_id, COALESCE(url, '') AS url, title FROM ads WHERE profile = ? AND last_seen < ?",
+        (profile.name, cutoff)).fetchall()
     gone_ids = []
     for r in rows:
-        if r["ad_id"] not in current_ids:
-            if db_module.record_gone_once(conn, r["ad_id"], profile.name, now):
-                gone_ids.append(r["ad_id"])
+        if r["ad_id"] in current_ids:
+            continue
+        # individuelle Link-Pruefung: nur 404/410 gilt als wirklich weg; 200 = lebt noch,
+        # None (Netzwerkfehler) = sicherheitshalber drinlassen
+        if r["url"]:
+            if head_fn is None:
+                from .api import http_head_status as head_fn
+            from .db import ad_url as _ad_url
+            status = head_fn(_ad_url(r["ad_id"], r["title"], r["url"]))
+            if status not in (404, 410):
+                continue  # 200 = lebt noch, None = Netzwerkfehler -> drinlassen
+        if db_module.record_gone_once(conn, r["ad_id"], profile.name, now):
+            gone_ids.append(r["ad_id"])
     return gone_ids
 
 

@@ -269,6 +269,20 @@ def parse_search_response(data) -> list[Ad]:
     return ads
 
 
+def http_head_status(url: str, timeout: int = 10) -> int | None:
+    """HEAD-Request auf eine Anzeigen-URL. 404/410 = Anzeige weg, 200 = existiert noch,
+    None = Netzwerkfehler (dann nicht als 'weg' werten)."""
+    import urllib.request, urllib.error
+    try:
+        req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": USER_AGENT})
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return r.status
+    except urllib.error.HTTPError as e:
+        return e.code
+    except Exception:
+        return None
+
+
 def http_get_text(url: str, params: dict | None = None, timeout: int = DEFAULT_TIMEOUT) -> str:
     if params:
         url = f"{url}?{urllib.parse.urlencode(params)}"

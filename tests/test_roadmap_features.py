@@ -27,12 +27,12 @@ def test_detect_gone_ads_marks_vanished_once(tmp_path):
     db_module.insert_ad(conn, _ad("1"), "p1", old)  # lange nicht gesehen
     db_module.touch_ad(conn, "2", old) if False else None
     db_module.insert_ad(conn, _ad("2"), "p1", NOW)  # gerade gesehen
-    gone = monitor.detect_gone_ads(conn, profile, [_ad("2")], NOW)
+    gone = monitor.detect_gone_ads(conn, profile, [_ad("2")], NOW, head_fn=lambda u: 404)
     assert gone == ["1"]
     events = conn.execute("SELECT kind FROM events WHERE ad_id='1'").fetchall()
     assert [e["kind"] for e in events] == ["gone"]
     # zweites Mal: kein Duplikat
-    assert monitor.detect_gone_ads(conn, profile, [_ad("2")], NOW) == []
+    assert monitor.detect_gone_ads(conn, profile, [_ad("2")], NOW, head_fn=lambda u: 404) == []
 
 
 def test_reserviert_title_excluded(conn=None, tmp_path=None):
@@ -228,3 +228,16 @@ def test_watchlist_hit_is_alarm_relevant():
     from willhaben_dealbot.monitor import Hit, is_alarm_relevant
     h = Hit(kind="watchlist", ad=_ad("1"), profile="p1")  # kein Score -> muss trotzdem alarmieren
     assert is_alarm_relevant(h, 35.0, sample_size=1) is True
+
+
+def test_gone_only_on_404_not_on_200_or_error(conn, now):
+    profile = _cfg().profiles[0]
+    old = now - timedelta(hours=2)
+    a = _ad("1"); a.url = "https://www.willhaben.at/iad/x-1/"
+    db_module.insert_ad(conn, a, "p1", old)
+    # 200 = lebt noch -> nicht weg
+    assert monitor.detect_gone_ads(conn, profile, [], now, head_fn=lambda u: 200) == []
+    # Netzwerkfehler (None) -> sicherheitshalber drinlassen
+    assert monitor.detect_gone_ads(conn, profile, [], now, head_fn=lambda u: None) == []
+    # 404 -> weg
+    assert monitor.detect_gone_ads(conn, profile, [], now, head_fn=lambda u: 404) == ["1"]
