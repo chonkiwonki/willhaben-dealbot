@@ -887,9 +887,9 @@ class DealbotApp(ctk.CTk if ctk else object):
         pf.grid_rowconfigure(0, weight=1)
         cols = ("titel", "profil", "status", "kauf", "verkauf", "gebuehren", "netto", "tage")
         self.portfolio_tree = ttk.Treeview(pf, columns=cols, show="headings")
-        for col, text, w in [("titel", "Titel", 300), ("profil", "Profil", 100), ("status", "Status", 125),
-                             ("kauf", "Kaufpreis", 90), ("verkauf", "Verkaufspreis", 105),
-                             ("gebuehren", "Gebühren", 85), ("netto", "Netto", 90), ("tage", "Haltedauer (Tage)", 135)]:
+        for col, text, w in [("titel", "Titel", 220), ("profil", "Profil", 90), ("status", "Status", 115),
+                             ("kauf", "Kauf", 75), ("verkauf", "Verkauf", 80),
+                             ("gebuehren", "Gebühr.", 70), ("netto", "Netto", 80), ("tage", "Tage", 55)]:
             self.portfolio_tree.heading(col, text=text)
             self.portfolio_tree.column(col, width=w, anchor="w", stretch=(col == "titel"))
         sb = ttk.Scrollbar(pf, orient="vertical", command=self.portfolio_tree.yview)
