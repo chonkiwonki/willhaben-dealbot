@@ -392,7 +392,8 @@ class DealbotApp(ctk.CTk if ctk else object):
             btn.configure(fg_color="#1f6feb" if name == key else "transparent")
         if key == "stats":
             try:
-                self._refresh_stats()  # sofort aktualisieren beim Wechsel
+                self._refresh_stats()          # sofort aktualisieren beim Wechsel
+                self.after(120, self._refresh_stats)  # nochmal nach Layout (anti "Ecke")
             except Exception as exc:
                 self._log(f"⚠️ Statistik konnte nicht aktualisiert werden: {exc}")
         if key == "portfolio":
@@ -447,8 +448,8 @@ class DealbotApp(ctk.CTk if ctk else object):
         table_frame.grid_rowconfigure(0, weight=1)
         columns = ("zeit", "online", "titel", "preis", "score", "gewinn", "kauf", "risiko", "fb")
         self.deal_tree = ttk.Treeview(table_frame, columns=columns, show="headings")
-        for col, text, width in [("zeit", "Zeit", 100), ("online", "Online seit", 95), ("titel", "Titel", 240), ("preis", "Preis", 85),
-                                 ("score", "Score", 70), ("gewinn", "EUR-Gewinn", 110),
+        for col, text, width in [("zeit", "Zeit", 100), ("online", "Online", 80), ("titel", "Titel", 240), ("preis", "Preis", 85),
+                                 ("score", "Score", 70), ("gewinn", "Gewinn", 95),
                                  ("kauf", "Kauf %", 65), ("risiko", "Risiko", 70), ("fb", "Notes", 80)]:
             self.deal_tree.heading(col, text=text, command=lambda c=col: self._sort_deals(c))
             self._deal_col_widths = getattr(self, "_deal_col_widths", {})
@@ -1031,6 +1032,7 @@ class DealbotApp(ctk.CTk if ctk else object):
         self.chart_canvas = ctk.CTkCanvas(bottom, bg="#212121", highlightthickness=1,
                                          highlightbackground="#3a3a3a")
         self.chart_canvas.pack(side="left", fill="both", expand=True, padx=(0, 5))
+        self.chart_canvas.bind("<Configure>", lambda _e: self._draw_chart())  # bei Groessenaenderung neu
         right = ctk.CTkFrame(bottom, width=340, corner_radius=10)
         right.pack(side="right", fill="y", padx=(5, 0))
         right.pack_propagate(False)
