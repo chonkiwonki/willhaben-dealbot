@@ -985,8 +985,8 @@ class DealbotApp(ctk.CTk if ctk else object):
         ctk.CTkButton(btns, text="🗑 Löschen", width=90, corner_radius=8,
                       command=self._delete_profile).pack(side="left", padx=2)
 
-        right = ctk.CTkScrollableFrame(self.tab_profiles)
-        right.pack(side="left", fill="both", expand=True, padx=5, pady=5)
+        right = ctk.CTkFrame(self.tab_profiles)
+        right.pack(side="left", fill="both", expand=True, padx=5, pady=5)  # kompakt, keine Scrollbar
         self.form = {}
         fields = [("Name", "name"), ("Suchbegriff", "keywords"), ("Kategorie-Pfad", "category_path"),
                   ("Preis min (EUR)", "price_min"), ("Preis max (EUR)", "price_max"),
@@ -1017,11 +1017,10 @@ class DealbotApp(ctk.CTk if ctk else object):
         names = [p.name for p in self.cfg.profiles]
         self.stats_profile_var = ctk.StringVar(value=names[0] if names else "")
         ctk.CTkOptionMenu(top, values=names or ["-"], variable=self.stats_profile_var,
-                          command=lambda _: self._draw_chart()).pack(side="left", padx=5)
+                          command=lambda _: self._refresh_stats()).pack(side="left", padx=5)  # auto-refresh
         ctk.CTkButton(top, text="📊 Monats-Report", corner_radius=8,
                       command=self.export_monthly_report).pack(side="right", padx=6)
-        ctk.CTkButton(top, text="↻ Aktualisieren", corner_radius=8,
-                      command=self._refresh_stats).pack(side="left", padx=5)
+
         self.counter_label = ctk.CTkLabel(top, text="", font=self.base_font, wraplength=520, justify="left")
         self.counter_label.pack(side="left", padx=20)
         self.calibration_label = ctk.CTkLabel(self.tab_stats, text="", font=ctk.CTkFont(size=12),
@@ -1558,9 +1557,9 @@ class DealbotApp(ctk.CTk if ctk else object):
         history = db_module.get_price_stat_history_daily(self.conn, profile, days=30)  # taeglich geglaettet
         width = max(canvas.winfo_width(), 400)
         height = max(canvas.winfo_height(), 200)
-        if len(history) < 2:
+        if not history:
             canvas.create_text(width // 2, height // 2,
-                               text="Noch nicht genug Daten für ein Diagramm.",
+                               text="Noch keine Daten für dieses Profil.",
                                fill="#aaaaaa", font=("Segoe UI", 13))
             return
         values = [row["median"] for row in history]
@@ -1576,7 +1575,7 @@ class DealbotApp(ctk.CTk if ctk else object):
                                font=("Segoe UI", 10))
         points = []
         for i, value in enumerate(values):
-            x = pad + i * (width - 2 * pad) / (len(values) - 1)
+            x = pad + (i * (width - 2 * pad) / (len(values) - 1) if len(values) > 1 else (width - 2 * pad) / 2)
             y = height - pad - (value - vmin) / (vmax - vmin) * (height - 2 * pad)
             points.append((x, y))
         for i in range(len(points) - 1):
