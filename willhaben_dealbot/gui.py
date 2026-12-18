@@ -991,22 +991,25 @@ class DealbotApp(ctk.CTk if ctk else object):
         self.form = {}
         fields = [("Name", "name"), ("Suchbegriff", "keywords"), ("Kategorie-Pfad", "category_path"),
                   ("Preis min (EUR)", "price_min"), ("Preis max (EUR)", "price_max"),
-                  ("Ausschlusswoerter", "exclude_keywords"), ("Bundesland", "bundesland"),
+                  ("Ausschlusswoerter (Komma)", "exclude_keywords"), ("Bundesland", "bundesland"),
                   ("Deal-Schwelle (%)", "deal_threshold_percent")]
         grid = ctk.CTkFrame(right, fg_color="transparent")
-        grid.pack(fill="x", padx=10, pady=4)
+        grid.pack(fill="x", padx=10, pady=6)
+        grid.columnconfigure(0, weight=0, minsize=170)
+        grid.columnconfigure(1, weight=1)
         for idx, (label, key) in enumerate(fields):
-            r, c = divmod(idx, 2)
-            ctk.CTkLabel(grid, text=label, font=self.base_font).grid(row=r, column=c * 2, sticky="w", padx=(0, 6), pady=(4, 0))
-            entry = ctk.CTkEntry(grid, width=170, height=28, corner_radius=6)
-            entry.grid(row=r, column=c * 2 + 1, sticky="ew", pady=(4, 0))
-            grid.columnconfigure(c * 2 + 1, weight=1)
+            ctk.CTkLabel(grid, text=label, font=self.base_font, anchor="w").grid(
+                row=idx, column=0, sticky="w", padx=(0, 10), pady=3)
+            entry = ctk.CTkEntry(grid, height=28, corner_radius=6)
+            entry.grid(row=idx, column=1, sticky="ew", pady=3)
             self.form[key] = entry
         self.enabled_var = ctk.BooleanVar(value=True)
-        ctk.CTkCheckBox(right, text="Profil aktiv (wird gescannt)", variable=self.enabled_var,
-                        font=self.base_font, command=self._toggle_selected_enabled).pack(anchor="w", padx=10, pady=(10, 0))
-        ctk.CTkButton(right, text="💾 In config.ini speichern", height=36, corner_radius=8,
-                      font=self.base_font, command=self._save_profiles).pack(pady=14)
+        ctk.CTkCheckBox(grid, text="Profil aktiv (wird gescannt)", variable=self.enabled_var,
+                        font=self.base_font, command=self._toggle_selected_enabled).grid(
+            row=len(fields), column=0, columnspan=2, sticky="w", padx=0, pady=(10, 4))
+        ctk.CTkButton(grid, text="\U0001f4be In config.ini speichern", height=34, corner_radius=8,
+                      command=self._save_profiles).grid(row=len(fields) + 1, column=0, columnspan=2,
+                                                       sticky="w", pady=(4, 10))
         self._reload_profile_list()
 
     def _build_stats_tab(self):

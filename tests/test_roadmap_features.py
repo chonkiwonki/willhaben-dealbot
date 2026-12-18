@@ -75,9 +75,10 @@ def test_price_history(tmp_path):
 
 def test_median_trend(tmp_path):
     conn = db_module.connect(str(tmp_path / "t.db"))
-    db_module.insert_price_stat(conn, "p1", 500.0, 30, NOW - timedelta(days=20))
-    db_module.insert_price_stat(conn, "p1", 400.0, 30, NOW - timedelta(days=2))
-    m7, m30 = monitor.median_trend(conn, "p1", NOW)
+    now = db_module.utcnow()  # SQL nutzt datetime('now') -> echtes Datum noetig
+    db_module.insert_price_stat(conn, "p1", 500.0, 30, now - timedelta(days=20))
+    db_module.insert_price_stat(conn, "p1", 400.0, 30, now - timedelta(days=2))
+    m7, m30 = monitor.median_trend(conn, "p1", now)
     assert m7 == 400.0 and m30 == 450.0  # 30d-Fenster enthaelt beide Werte
 
 
