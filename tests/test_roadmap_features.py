@@ -241,3 +241,17 @@ def test_gone_only_on_404_not_on_200_or_error(conn, now):
     assert monitor.detect_gone_ads(conn, profile, [], now, head_fn=lambda u: None) == []
     # 404 -> weg
     assert monitor.detect_gone_ads(conn, profile, [], now, head_fn=lambda u: 404) == ["1"]
+
+
+def test_gone_when_page_says_sold(conn, now):
+    profile = _cfg().profiles[0]
+    a = _ad("1"); a.url = "https://www.willhaben.at/iad/x-1/"
+    db_module.insert_ad(conn, a, "p1", now - timedelta(hours=2))
+    # 200 + Seite sagt "reserviert" -> weg
+    assert monitor.detect_gone_ads(conn, profile, [], now,
+                                   head_fn=lambda u: 200,
+                                   page_fn=lambda u: "Diese Anzeige ist reserviert.") == ["1"]
+    # 200 + Seite normal -> drinlassen
+    assert monitor.detect_gone_ads(conn, profile, [], now,
+                                   head_fn=lambda u: 200,
+                                   page_fn=lambda u: "iPhone 14 neu") == []

@@ -877,8 +877,7 @@ class DealbotApp(ctk.CTk if ctk else object):
         bar.grid(row=1, column=0, sticky="e", padx=14)
         ctk.CTkButton(bar, text="↻ Aktualisieren", height=28, corner_radius=8,
                       command=self._refresh_portfolio).pack(side="right", padx=4)
-        ctk.CTkButton(bar, text="💵 Verkauft eintragen …", height=28, corner_radius=8,
-                      command=self._mark_sold_selected).pack(side="right", padx=4)
+
         ctk.CTkButton(bar, text="📄 Portfolio-CSV", height=28, corner_radius=8,
                       command=self.export_portfolio_csv).pack(side="right", padx=4)
         pf = ctk.CTkFrame(self.tab_portfolio, corner_radius=10)

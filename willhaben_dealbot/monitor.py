@@ -402,7 +402,7 @@ GONE_AFTER_SECONDS = 120  # erst 'weg' nach 2 Scan-Intervallen (2x60s) nicht ges
 
 def detect_gone_ads(conn, profile, current_ads: list[Ad], now: datetime,
                     gone_after_seconds: int = GONE_AFTER_SECONDS,
-                    head_fn=None) -> list:
+                    head_fn=None, page_fn=None) -> list:
     """Anzeigen, die frueher gesehen, jetzt aber nicht mehr in den Ergebnissen sind,
     bekommen einmalig ein 'gone'-Event (nicht mehr verfügbar)."""
     current_ids = {a.ad_id for a in current_ads}
@@ -419,10 +419,27 @@ def detect_gone_ads(conn, profile, current_ads: list[Ad], now: datetime,
         if r["url"]:
             if head_fn is None:
                 from .api import http_head_status as head_fn
+            if page_fn is None:
+                from .api import http_get_text as page_fn
             from .db import ad_url as _ad_url
-            status = head_fn(_ad_url(r["ad_id"], r["title"], r["url"]))
-            if status not in (404, 410):
-                continue  # 200 = lebt noch, None = Netzwerkfehler -> drinlassen
+            url = _ad_url(r["ad_id"], r["title"], r["url"])
+            status = head_fn(url)
+            if status in (404, 410):
+                pass  # eindeutig weg
+            elif status == 200 and page_fn is not None:
+                # Seite existiert noch: Inhalt pruefen auf verkauft/reserviert/nicht verfügbar
+                try:
+                    text = page_fn(url) or ""
+                except Exception:
+                    text = ""
+                low = text.lower()
+                if any(m in low for m in ("nicht mehr verfügbar", "nicht mehr verfuegbar",
+                                           "bereits verkauft", "reserviert", "verkauft")):
+                    pass  # als weg werten
+                else:
+                    continue  # Seite lebt und zeigt keinen Verkaufs-/Reserviert-Hinweis
+            else:
+                continue  # None = Netzwerkfehler -> drinlassen
         if db_module.record_gone_once(conn, r["ad_id"], profile.name, now):
             gone_ids.append(r["ad_id"])
     return gone_ids
