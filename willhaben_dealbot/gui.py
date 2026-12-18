@@ -773,6 +773,18 @@ class DealbotApp(ctk.CTk if ctk else object):
         norm = re.sub(r"[^a-z0-9]+", "", titel.lower())[:40]
         return f"{norm}|{int(preis_val // 10) * 10}"
 
+    def _safe(self, fn):
+        """Callback-Wrapper: ein kaputter Rechtsklick/Aktion darf die App nicht killen."""
+        def wrapper(*a, **kw):
+            try:
+                return fn(*a, **kw)
+            except Exception as exc:
+                try:
+                    self._log(f"⚠️ Aktion fehlgeschlagen: {exc}")
+                except Exception:
+                    pass
+        return wrapper
+
     def _on_row_rightclick(self, event):
         iid = self.deal_tree.identify_row(event.y)
         if not iid:
@@ -783,14 +795,14 @@ class DealbotApp(ctk.CTk if ctk else object):
             return
         import tkinter as tk
         menu = tk.Menu(self, tearoff=0)
-        menu.add_command(label="✅ Echter Deal", command=lambda: self._mark_feedback(row, "echter_deal", None))
-        menu.add_command(label="❌ Fehlalarm", command=lambda: self._mark_feedback(row, "fehlalarm", None))
-        menu.add_command(label="💰 Gekauft ...", command=lambda: self._mark_feedback(row, "gekauft", self._ask_buy_price()))
+        menu.add_command(label="✅ Echter Deal", command=self._safe(lambda: self._mark_feedback(row, "echter_deal", None)))
+        menu.add_command(label="❌ Fehlalarm", command=self._safe(lambda: self._mark_feedback(row, "fehlalarm", None)))
+        menu.add_command(label="💰 Gekauft ...", command=self._safe(lambda: self._mark_feedback(row, "gekauft", self._ask_buy_price())))
         menu.add_command(label="💵 Verkauft (Preis, Datum) ...", command=lambda: self._mark_sold(row))
-        menu.add_command(label="📦 Eingestellt (Datum) ...", command=lambda: self._mark_listed(row))
-        menu.add_command(label="📈 Preisverlauf", command=lambda: self._show_price_history(row))
-        menu.add_command(label="👁 Beobachten bis … €", command=lambda: self._watch_add(row))
-        menu.add_command(label="ℹ️ Details", command=lambda: self._show_deal_details(row))
+        menu.add_command(label="📦 Eingestellt (Datum) ...", command=self._safe(lambda: self._mark_listed(row)))
+        menu.add_command(label="📈 Preisverlauf", command=self._safe(lambda: self._show_price_history(row)))
+        menu.add_command(label="👁 Beobachten bis … €", command=self._safe(lambda: self._watch_add(row)))
+        menu.add_command(label="ℹ️ Details", command=self._safe(lambda: self._show_deal_details(row)))
         menu.tk_popup(event.x_root, event.y_root)
 
     def _ask_buy_price(self):
